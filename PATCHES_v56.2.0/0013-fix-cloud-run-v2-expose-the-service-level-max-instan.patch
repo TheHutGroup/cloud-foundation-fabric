@@ -1,0 +1,137 @@
+From caf14ba783dc379bafc69ac5c7d7702db0e4155a Mon Sep 17 00:00:00 2001
+From: Chun Yen Tay <ChunYen.Tay15@thehutgroup.com>
+Date: Thu, 22 Oct 2026 13:23:37 +0100
+Subject: [PATCH] fix(cloud-run-v2): expose the service-level max instances cap
+
+service_config.scaling.max_instance_count only lands in template.scaling,
+which is the revision-level cap. Cloud Run also keeps a service-level cap
+(Service.scaling.maxInstanceCount) that it fixes when the service is first
+created and never moves on template-only updates, so raising
+max_instance_count on an existing service has no effect: the service stays
+capped at its creation value. Seen on recommender-api-v3 in
+thg-ml-recommenders-prod, which stopped at 10 instances and returned 429s
+under load after its max was raised to 50.
+
+Add service_config.scaling.service_max_instance_count and emit it as the
+resource-level scaling block on both service variants, so callers can keep
+the two caps in step.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+(cherry picked from commit 44772f2b30eb2848bd06ecfd5ffbc3768333b8d9)
+---
+ modules/cloud-run-v2/README.md            | 33 ++++++++++++++++++++---
+ modules/cloud-run-v2/service-managed.tf   | 10 +++++++
+ modules/cloud-run-v2/service-unmanaged.tf | 10 +++++++
+ modules/cloud-run-v2/variables.tf         |  5 ++--
+ 4 files changed, 52 insertions(+), 6 deletions(-)
+
+diff --git a/modules/cloud-run-v2/README.md b/modules/cloud-run-v2/README.md
+index 72c79fdfa..afe17c280 100644
+--- a/modules/cloud-run-v2/README.md
++++ b/modules/cloud-run-v2/README.md
+@@ -1001,6 +1001,31 @@ module "cloud_run" {
+ }
+ # tftest inventory=multiregion.yaml
+ ```
++## Service-level maximum instances
++
++`service_config.scaling.max_instance_count` only sets the revision-level cap (`template.scaling`). Cloud Run also keeps a service-level cap (`Service.scaling.maxInstanceCount`, shown as `run.googleapis.com/maxScale` on the service) that is fixed when the service is first created and is not touched by later template updates, so a raised `max_instance_count` never takes effect on an existing service. Set `service_max_instance_count` to manage that cap too; the effective limit is the lower of the two, so passing the same value keeps them in step.
++
++```hcl
++module "cloud_run" {
++  source     = "./fabric/modules/cloud-run-v2"
++  project_id = var.project_id
++  region     = var.region
++  name       = "hello"
++  containers = {
++    hello = {
++      image = "us-docker.pkg.dev/cloudrun/container/hello"
++    }
++  }
++  service_config = {
++    scaling = {
++      max_instance_count         = 50
++      service_max_instance_count = 50
++    }
++  }
++  deletion_protection = false
++}
++# tftest skip
++```
+ <!-- BEGIN TFDOC -->
+ ## Variables
+ 
+@@ -1021,11 +1046,11 @@ module "cloud_run" {
+ | [revision](variables.tf#L197) | Revision template configurations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+ | [service_account_config](variables-serviceaccount.tf#L17) | Service account configurations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+ | [service_config](variables.tf#L264) | Cloud Run service specific configuration options. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+-| [tag_bindings](variables.tf#L330) | Tag bindings for this service, in key => tag value id format. | <code>map&#40;string&#41;</code> |  | <code>&#123;&#125;</code> |
+-| [type](variables.tf#L337) | Type of Cloud Run resource to deploy: JOB, SERVICE or WORKERPOOL. | <code>string</code> |  | <code>&#34;SERVICE&#34;</code> |
+-| [volumes](variables.tf#L347) | Named volumes in containers in name => attributes format. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
++| [tag_bindings](variables.tf#L331) | Tag bindings for this service, in key => tag value id format. | <code>map&#40;string&#41;</code> |  | <code>&#123;&#125;</code> |
++| [type](variables.tf#L338) | Type of Cloud Run resource to deploy: JOB, SERVICE or WORKERPOOL. | <code>string</code> |  | <code>&#34;SERVICE&#34;</code> |
++| [volumes](variables.tf#L348) | Named volumes in containers in name => attributes format. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+ | [vpc_connector_create](variables-vpcconnector.tf#L17) | VPC connector network configuration. Must be provided if new VPC connector is being created. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null</code> |
+-| [workerpool_config](variables.tf#L381) | Cloud Run Worker Pool specific configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
++| [workerpool_config](variables.tf#L382) | Cloud Run Worker Pool specific configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+ 
+ ## Outputs
+ 
+diff --git a/modules/cloud-run-v2/service-managed.tf b/modules/cloud-run-v2/service-managed.tf
+index 06a7a7c1a..d5e030624 100644
+--- a/modules/cloud-run-v2/service-managed.tf
++++ b/modules/cloud-run-v2/service-managed.tf
+@@ -35,6 +35,16 @@ resource "google_cloud_run_v2_service" "service" {
+     }
+   }
+ 
++  # Service-level cap shared by every revision receiving traffic. Cloud Run
++  # fixes it at creation and template-only updates never move it, so it must
++  # be sent explicitly or max_instance_count changes stop at the old value.
++  dynamic "scaling" {
++    for_each = try(var.service_config.scaling.service_max_instance_count, null) == null ? [] : [""]
++    content {
++      max_instance_count = var.service_config.scaling.service_max_instance_count
++    }
++  }
++
+   template {
+     labels         = var.revision.labels
+     encryption_key = var.encryption_key
+diff --git a/modules/cloud-run-v2/service-unmanaged.tf b/modules/cloud-run-v2/service-unmanaged.tf
+index 555046609..907a3e59e 100644
+--- a/modules/cloud-run-v2/service-unmanaged.tf
++++ b/modules/cloud-run-v2/service-unmanaged.tf
+@@ -35,6 +35,16 @@ resource "google_cloud_run_v2_service" "service_unmanaged" {
+     }
+   }
+ 
++  # Service-level cap shared by every revision receiving traffic. Cloud Run
++  # fixes it at creation and template-only updates never move it, so it must
++  # be sent explicitly or max_instance_count changes stop at the old value.
++  dynamic "scaling" {
++    for_each = try(var.service_config.scaling.service_max_instance_count, null) == null ? [] : [""]
++    content {
++      max_instance_count = var.service_config.scaling.service_max_instance_count
++    }
++  }
++
+   template {
+     labels         = var.revision.labels
+     encryption_key = var.encryption_key
+diff --git a/modules/cloud-run-v2/variables.tf b/modules/cloud-run-v2/variables.tf
+index 01e25e514..564ada2db 100644
+--- a/modules/cloud-run-v2/variables.tf
++++ b/modules/cloud-run-v2/variables.tf
+@@ -290,8 +290,9 @@ variable "service_config" {
+       regions = list(string)
+     }), null)
+     scaling = optional(object({
+-      max_instance_count = optional(number)
+-      min_instance_count = optional(number)
++      max_instance_count         = optional(number)
++      min_instance_count         = optional(number)
++      service_max_instance_count = optional(number)
+     }))
+     timeout = optional(string)
+   })

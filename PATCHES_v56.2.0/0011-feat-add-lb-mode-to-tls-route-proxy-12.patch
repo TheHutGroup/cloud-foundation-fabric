@@ -1,0 +1,154 @@
+From 335c2ceba4098752cb89da78f100fc83646b86e4 Mon Sep 17 00:00:00 2001
+From: Xienan Fang <Xienan.Fang65@thg.com>
+Date: Tue, 21 Jul 2026 15:12:57 +0100
+Subject: [PATCH] feat: add lb mode to tls route proxy (#12)
+
+* feat: add lb mode
+
+* feat: add beta provider
+
+* make tlsroute and normal backend service immutable in the same proxy
+
+* add lb service policy
+
+* add var check
+
+* Update variables.tf
+
+* Update backend-service.tf
+
+* fix: update reference
+
+* fix: restore networkservices prefix on service_lb_policy reference
+
+The backend service serviceLbPolicy field requires the full resource URL
+format //networkservices.googleapis.com/projects/{project}/locations/
+{location}/serviceLbPolicies/{name}. The merge commit 32ef3c99f dropped
+the prefix, causing GCP API 400 on backend service update.
+
+---------
+
+Co-authored-by: Mykhailo Salo <mykhailo.salo@thgingenuity.com>
+---
+ .../backend-service.tf                        | 32 ++++++++++++++++++-
+ modules/net-lb-proxy-int-cross-region/main.tf |  5 ++-
+ .../variables.tf                              | 28 ++++++++++++++++
+ 3 files changed, 63 insertions(+), 2 deletions(-)
+
+diff --git a/modules/net-lb-proxy-int-cross-region/backend-service.tf b/modules/net-lb-proxy-int-cross-region/backend-service.tf
+index f0e35d74f..3182a386c 100644
+--- a/modules/net-lb-proxy-int-cross-region/backend-service.tf
++++ b/modules/net-lb-proxy-int-cross-region/backend-service.tf
+@@ -30,6 +30,31 @@ locals {
+   )
+ }
+ 
++resource "google_network_services_service_lb_policies" "default" {
++  count    = try(var.backend_service_config.service_lb_policy_config.enable, false) ? 1 : 0
++  provider = google-beta
++  project  = local.project_id
++
++  name                     = coalesce(var.backend_service_config.name, var.name)
++  location                 = "global"
++  description              = var.backend_service_config.description
++  load_balancing_algorithm = var.backend_service_config.service_lb_policy_config.load_balancing_algorithm
++
++  dynamic "auto_capacity_drain" {
++    for_each = var.backend_service_config.service_lb_policy_config.auto_capacity_drain == null ? [] : [""]
++    content {
++      enable = var.backend_service_config.service_lb_policy_config.auto_capacity_drain
++    }
++  }
++
++  dynamic "failover_config" {
++    for_each = var.backend_service_config.service_lb_policy_config.failover_health_threshold == null ? [] : [""]
++    content {
++      failover_health_threshold = var.backend_service_config.service_lb_policy_config.failover_health_threshold
++    }
++  }
++}
++
+ resource "google_compute_backend_service" "default" {
+   provider                        = google-beta
+   project                         = local.project_id
+@@ -42,7 +67,12 @@ resource "google_compute_backend_service" "default" {
+   port_name                       = var.backend_service_config.port_name
+   protocol                        = "TCP"
+   session_affinity                = var.backend_service_config.session_affinity
+-  timeout_sec                     = var.backend_service_config.timeout_sec
++  service_lb_policy = (
++    try(var.backend_service_config.service_lb_policy_config.enable, false)
++    ? "//networkservices.googleapis.com/${google_network_services_service_lb_policies.default[0].id}"
++    : null
++  )
++  timeout_sec = var.backend_service_config.timeout_sec
+ 
+   dynamic "backend" {
+     for_each = { for b in coalesce(var.backend_service_config.backends, []) : b.group => b }
+diff --git a/modules/net-lb-proxy-int-cross-region/main.tf b/modules/net-lb-proxy-int-cross-region/main.tf
+index dc9418858..efea36aa2 100644
+--- a/modules/net-lb-proxy-int-cross-region/main.tf
++++ b/modules/net-lb-proxy-int-cross-region/main.tf
+@@ -81,12 +81,15 @@ resource "google_compute_global_forwarding_rule" "default" {
+ 
+ resource "google_compute_target_tcp_proxy" "default" {
+   project         = local.project_id
++  provider        = google-beta
+   name            = coalesce(var.target_proxy_config.name, var.name)
+   description     = var.target_proxy_config.description
+-  backend_service = google_compute_backend_service.default.id
++  backend_service = var.tls_route_config == null ? google_compute_backend_service.default.id : null
+   proxy_header    = var.target_proxy_config.proxy_header
++  load_balancing_scheme = "INTERNAL_MANAGED"
+ }
+ 
++
+ resource "google_compute_network_endpoint_group" "default" {
+   for_each = local.neg_zonal
+   project = (
+diff --git a/modules/net-lb-proxy-int-cross-region/variables.tf b/modules/net-lb-proxy-int-cross-region/variables.tf
+index 1a3357cc5..dd94f4c35 100644
+--- a/modules/net-lb-proxy-int-cross-region/variables.tf
++++ b/modules/net-lb-proxy-int-cross-region/variables.tf
+@@ -36,6 +36,12 @@ variable "backend_service_config" {
+     }))
+     port_name        = optional(string)
+     project_id       = optional(string)
++    service_lb_policy_config = optional(object({
++      enable         = optional(bool)
++      load_balancing_algorithm     = optional(string, "WATERFALL_BY_REGION")
++      auto_capacity_drain          = optional(bool)
++      failover_health_threshold    = optional(number)
++    }))
+     session_affinity = optional(string, "NONE")
+     timeout_sec      = optional(number)
+     backends = optional(list(object({
+@@ -67,6 +73,28 @@ variable "backend_service_config" {
+     ])
+     error_message = "When specified, balancing mode needs to be 'CONNECTION' or 'UTILIZATION'."
+   }
++  validation {
++    condition = (
++      try(var.backend_service_config.service_lb_policy_config, null) == null ||
++      try(var.backend_service_config.service_lb_policy_config.load_balancing_algorithm, null) == null ||
++      contains(
++        ["SPRAY_TO_REGION", "WATERFALL_BY_REGION", "WATERFALL_BY_ZONE"],
++        try(var.backend_service_config.service_lb_policy_config.load_balancing_algorithm, "")
++      )
++    )
++    error_message = "Invalid 'load_balancing_algorithm' value. Supported values are 'SPRAY_TO_REGION', 'WATERFALL_BY_REGION', 'WATERFALL_BY_ZONE'."
++  }
++  validation {
++    condition = (
++      try(var.backend_service_config.service_lb_policy_config, null) == null ||
++      try(var.backend_service_config.service_lb_policy_config.failover_health_threshold, null) == null ||
++      (
++        try(var.backend_service_config.service_lb_policy_config.failover_health_threshold, 0) >= 1 &&
++        try(var.backend_service_config.service_lb_policy_config.failover_health_threshold, 0) <= 99
++      )
++    )
++    error_message = "The 'failover_health_threshold' value must be between 1 and 99."
++  }
+ }
+ 
+ variable "context" {

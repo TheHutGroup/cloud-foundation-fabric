@@ -1,0 +1,41 @@
+From 07baec39f64dabafebb4d75f61a0a4bcdb2dfbe4 Mon Sep 17 00:00:00 2001
+From: Michael Salo <mykhailo.salo@thgingenuity.com>
+Date: Mon, 27 Jul 2026 14:22:29 +0300
+Subject: [PATCH] fix(net-lb-proxy-int): keep health check count known at plan
+ time (#14)
+
+has_psc_backend indexed var.neg_configs with backend group values. When a
+group value is unknown at plan time (e.g. an instance group self link whose
+membership is changing), the unknown index made local.hc unknown and the
+health check count failed with "Invalid count argument".
+
+Iterate neg_configs (statically known keys) and match PSC NEG keys against
+backend groups instead, so the count stays known when no PSC NEGs are
+configured.
+---
+ modules/net-lb-proxy-int/main.tf | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/modules/net-lb-proxy-int/main.tf b/modules/net-lb-proxy-int/main.tf
+index 33e51b0ca..d047c4bd6 100644
+--- a/modules/net-lb-proxy-int/main.tf
++++ b/modules/net-lb-proxy-int/main.tf
+@@ -53,9 +53,16 @@ locals {
+       : var.health_check
+     )
+   )
++  # Iterate neg_configs (statically known keys) instead of indexing it with
++  # backend group values: group values can be unknown at plan time (e.g.
++  # instance group self links whose membership is changing), and an unknown
++  # index would make local.hc — and the health check count — unknown,
++  # failing the plan with "Invalid count argument".
+   has_psc_backend = anytrue([
+-    for b in coalesce(var.backend_service_config.backends, []) :
+-    try(var.neg_configs[b.group].psc != null, false)
++    for k, v in var.neg_configs :
++    v.psc != null && contains([
++      for b in coalesce(var.backend_service_config.backends, []) : b.group
++    ], k)
+   ])
+   neg_endpoints = {
+     for v in local._neg_endpoints : (v.key) => v

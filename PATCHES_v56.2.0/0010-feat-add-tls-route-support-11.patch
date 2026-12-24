@@ -1,0 +1,88 @@
+From 0dc7751c5364f3629f61dd55776d7fda35943a08 Mon Sep 17 00:00:00 2001
+From: Xienan Fang <Xienan.Fang65@thg.com>
+Date: Mon, 6 Jul 2026 15:12:47 +0100
+Subject: [PATCH] feat: add tls route support (#11)
+
+This commit introduces the `tls_route_config` variable to the `net-lb-proxy-int-cross-region` module.
+By providing this optional configuration, users can now provision a `google_network_services_tls_route` resource that targets the load balancer's TCP proxy.
+
+The newly created TLS Route allows for Server Name Indication (SNI) based routing. It matches incoming TLS traffic using the specified `sni_host` list and directs it to the underlying backend service (`google_compute_backend_service.default`).
+
+This enhancement enables more granular control over TLS traffic routing within cross-region internal proxy load balancers, directly supporting use-cases that depend on SNI routing.
+---
+ .../net-lb-proxy-int-cross-region/README.md   |  3 ++-
+ modules/net-lb-proxy-int-cross-region/main.tf | 22 +++++++++++++++++++
+ .../variables.tf                              |  9 ++++++++
+ 3 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/modules/net-lb-proxy-int-cross-region/README.md b/modules/net-lb-proxy-int-cross-region/README.md
+index a2ae9c9af..aef310dc8 100644
+--- a/modules/net-lb-proxy-int-cross-region/README.md
++++ b/modules/net-lb-proxy-int-cross-region/README.md
+@@ -234,7 +234,7 @@ module "tcp-proxy-cross-region" {
+ |---|---|:---:|:---:|:---:|
+ | [name](variables.tf#L204) | Load balancer name. | <code>string</code> | ✓ |  |
+ | [project_id](variables.tf#L258) | Project id. | <code>string</code> | ✓ |  |
+-| [vpc_config](variables.tf#L274) | VPC-level configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> | ✓ |  |
++| [vpc_config](variables.tf#L283) | VPC-level configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> | ✓ |  |
+ | [addresses](variables.tf#L17) | Optional IP addresses used for the forwarding rules, mapped by subnetwork key. | <code>map&#40;string&#41;</code> |  | <code>null</code> |
+ | [backend_service_config](variables.tf#L23) | Backend service level configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+ | [context](variables.tf#L72) | Context-specific interpolations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+@@ -246,6 +246,7 @@ module "tcp-proxy-cross-region" {
+ | [neg_configs](variables.tf#L209) | Optional network endpoint groups to create. Can be referenced in backends via key or outputs. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+ | [port](variables.tf#L252) | Forwarding rule port. Cross-region internal proxy load balancers support a single port. | <code>number</code> |  | <code>80</code> |
+ | [target_proxy_config](variables.tf#L263) | Target proxy configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
++| [tls_route_config](variables.tf#L274) | Optional TLS route configuration. When set, a google_network_services_tls_route is created targeting the load balancer's TCP proxy. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null</code> |
+ 
+ ## Outputs
+ 
+diff --git a/modules/net-lb-proxy-int-cross-region/main.tf b/modules/net-lb-proxy-int-cross-region/main.tf
+index 882356874..dc9418858 100644
+--- a/modules/net-lb-proxy-int-cross-region/main.tf
++++ b/modules/net-lb-proxy-int-cross-region/main.tf
+@@ -133,3 +133,25 @@ resource "google_compute_region_network_endpoint_group" "psc" {
+   network_endpoint_type = "PRIVATE_SERVICE_CONNECT"
+   psc_target_service    = each.value.psc.target_service
+ }
++
++resource "google_network_services_tls_route" "default" {
++  count    = var.tls_route_config == null ? 0 : 1
++  provider = google-beta
++  project  = local.project_id
++  name     = var.tls_route_config.name
++
++  target_proxies = [
++    google_compute_target_tcp_proxy.default.id
++  ]
++
++  rules {
++    matches {
++      sni_host = var.tls_route_config.sni_host
++    }
++    action {
++      destinations {
++        service_name = google_compute_backend_service.default.id
++      }
++    }
++  }
++}
+diff --git a/modules/net-lb-proxy-int-cross-region/variables.tf b/modules/net-lb-proxy-int-cross-region/variables.tf
+index 7d2860a8a..1a3357cc5 100644
+--- a/modules/net-lb-proxy-int-cross-region/variables.tf
++++ b/modules/net-lb-proxy-int-cross-region/variables.tf
+@@ -271,6 +271,15 @@ variable "target_proxy_config" {
+   nullable = false
+ }
+ 
++variable "tls_route_config" {
++  description = "Optional TLS route configuration. When set, a google_network_services_tls_route is created targeting the load balancer's TCP proxy."
++  type = object({
++    name     = string
++    sni_host = list(string)
++  })
++  default = null
++}
++
+ variable "vpc_config" {
+   description = "VPC-level configuration."
+   type = object({

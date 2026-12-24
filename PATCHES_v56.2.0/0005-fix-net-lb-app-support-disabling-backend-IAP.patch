@@ -1,0 +1,170 @@
+From 70b33352ca7a93595c75965c8fd40729a593be37 Mon Sep 17 00:00:00 2001
+From: Rustam Tsurik <tsurikr@thehutgroup.com>
+Date: Thu, 2 Apr 2026 16:41:31 +0300
+Subject: [PATCH] fix(net-lb-app): support disabling backend IAP
+
+---
+ modules/net-lb-app-ext-regional/backend-service.tf       | 2 +-
+ .../net-lb-app-ext-regional/variables-backend-service.tf | 1 +
+ modules/net-lb-app-ext/backend-service.tf                | 2 +-
+ modules/net-lb-app-ext/variables-backend-service.tf      | 1 +
+ modules/net-lb-app-int-cross-region/backend-service.tf   | 2 +-
+ .../variables-backend-service.tf                         | 1 +
+ modules/net-lb-app-int/backend-service.tf                | 2 +-
+ modules/net-lb-app-int/variables-backend-service.tf      | 1 +
+ tests/modules/net_lb_app_int/iap.tfvars                  | 6 ++++++
+ tests/modules/net_lb_app_int/iap.yaml                    | 9 ++++++++-
+ tests/modules/net_lb_app_int/tftest.yaml                 | 1 +
+ 11 files changed, 23 insertions(+), 5 deletions(-)
+
+diff --git a/modules/net-lb-app-ext-regional/backend-service.tf b/modules/net-lb-app-ext-regional/backend-service.tf
+index a394d8037..5ee494bb5 100644
+--- a/modules/net-lb-app-ext-regional/backend-service.tf
++++ b/modules/net-lb-app-ext-regional/backend-service.tf
+@@ -197,7 +197,7 @@ resource "google_compute_region_backend_service" "default" {
+   dynamic "iap" {
+     for_each = each.value.iap_config == null ? [] : [each.value.iap_config]
+     content {
+-      enabled                     = true
++      enabled                     = try(iap.value.enabled, true)
+       oauth2_client_id            = try(iap.value.oauth2_client_id, null)
+       oauth2_client_secret        = try(iap.value.oauth2_client_secret, null)
+       oauth2_client_secret_sha256 = try(iap.value.oauth2_client_secret_sha256, null)
+diff --git a/modules/net-lb-app-ext-regional/variables-backend-service.tf b/modules/net-lb-app-ext-regional/variables-backend-service.tf
+index 5e6a5e08e..0d45efef9 100644
+--- a/modules/net-lb-app-ext-regional/variables-backend-service.tf
++++ b/modules/net-lb-app-ext-regional/variables-backend-service.tf
+@@ -100,6 +100,7 @@ variable "backend_service_configs" {
+       }))
+     }))
+     iap_config = optional(object({
++      enabled                     = optional(bool, true)
+       oauth2_client_id            = optional(string)
+       oauth2_client_secret        = optional(string)
+       oauth2_client_secret_sha256 = optional(string)
+diff --git a/modules/net-lb-app-ext/backend-service.tf b/modules/net-lb-app-ext/backend-service.tf
+index 1351c9d82..1e4c2d842 100644
+--- a/modules/net-lb-app-ext/backend-service.tf
++++ b/modules/net-lb-app-ext/backend-service.tf
+@@ -201,7 +201,7 @@ resource "google_compute_backend_service" "default" {
+   dynamic "iap" {
+     for_each = each.value.iap_config == null ? [] : [each.value.iap_config]
+     content {
+-      enabled                     = true
++      enabled                     = try(iap.value.enabled, true)
+       oauth2_client_id            = try(iap.value.oauth2_client_id, null)
+       oauth2_client_secret        = try(iap.value.oauth2_client_secret, null)
+       oauth2_client_secret_sha256 = try(iap.value.oauth2_client_secret_sha256, null)
+diff --git a/modules/net-lb-app-ext/variables-backend-service.tf b/modules/net-lb-app-ext/variables-backend-service.tf
+index 3fc2d4134..b768c24ef 100644
+--- a/modules/net-lb-app-ext/variables-backend-service.tf
++++ b/modules/net-lb-app-ext/variables-backend-service.tf
+@@ -104,6 +104,7 @@ variable "backend_service_configs" {
+       }))
+     }))
+     iap_config = optional(object({
++      enabled                     = optional(bool, true)
+       oauth2_client_id            = optional(string)
+       oauth2_client_secret        = optional(string)
+       oauth2_client_secret_sha256 = optional(string)
+diff --git a/modules/net-lb-app-int-cross-region/backend-service.tf b/modules/net-lb-app-int-cross-region/backend-service.tf
+index 4b101bece..b0815cbd2 100644
+--- a/modules/net-lb-app-int-cross-region/backend-service.tf
++++ b/modules/net-lb-app-int-cross-region/backend-service.tf
+@@ -142,7 +142,7 @@ resource "google_compute_backend_service" "default" {
+   dynamic "iap" {
+     for_each = each.value.iap_config == null ? [] : [each.value.iap_config]
+     content {
+-      enabled                     = true
++      enabled                     = try(iap.value.enabled, true)
+       oauth2_client_id            = try(iap.value.oauth2_client_id, null)
+       oauth2_client_secret        = try(iap.value.oauth2_client_secret, null)
+       oauth2_client_secret_sha256 = try(iap.value.oauth2_client_secret_sha256, null)
+diff --git a/modules/net-lb-app-int-cross-region/variables-backend-service.tf b/modules/net-lb-app-int-cross-region/variables-backend-service.tf
+index 767825689..41252ab01 100644
+--- a/modules/net-lb-app-int-cross-region/variables-backend-service.tf
++++ b/modules/net-lb-app-int-cross-region/variables-backend-service.tf
+@@ -73,6 +73,7 @@ variable "backend_service_configs" {
+       }))
+     }))
+     iap_config = optional(object({
++      enabled                     = optional(bool, true)
+       oauth2_client_id            = optional(string)
+       oauth2_client_secret        = optional(string)
+       oauth2_client_secret_sha256 = optional(string)
+diff --git a/modules/net-lb-app-int/backend-service.tf b/modules/net-lb-app-int/backend-service.tf
+index 6b4620b00..1236ca20d 100644
+--- a/modules/net-lb-app-int/backend-service.tf
++++ b/modules/net-lb-app-int/backend-service.tf
+@@ -155,7 +155,7 @@ resource "google_compute_region_backend_service" "default" {
+   dynamic "iap" {
+     for_each = each.value.iap_config == null ? [] : [each.value.iap_config]
+     content {
+-      enabled                     = true
++      enabled                     = try(iap.value.enabled, true)
+       oauth2_client_id            = try(iap.value.oauth2_client_id, null)
+       oauth2_client_secret        = try(iap.value.oauth2_client_secret, null)
+       oauth2_client_secret_sha256 = try(iap.value.oauth2_client_secret_sha256, null)
+diff --git a/modules/net-lb-app-int/variables-backend-service.tf b/modules/net-lb-app-int/variables-backend-service.tf
+index 4482dd525..15e47b73c 100644
+--- a/modules/net-lb-app-int/variables-backend-service.tf
++++ b/modules/net-lb-app-int/variables-backend-service.tf
+@@ -74,6 +74,7 @@ variable "backend_service_configs" {
+     }))
+     enable_subsetting = optional(bool)
+     iap_config = optional(object({
++      enabled                     = optional(bool, true)
+       oauth2_client_id            = optional(string)
+       oauth2_client_secret        = optional(string)
+       oauth2_client_secret_sha256 = optional(string)
+diff --git a/tests/modules/net_lb_app_int/iap.tfvars b/tests/modules/net_lb_app_int/iap.tfvars
+index e11a2218d..c55acef91 100644
+--- a/tests/modules/net_lb_app_int/iap.tfvars
++++ b/tests/modules/net_lb_app_int/iap.tfvars
+@@ -22,6 +22,12 @@ vpc_config = {
+   subnetwork = "projects/my-project/regions/europe-west1/subnetworks/default"
+ }
+ backend_service_configs = {
++  disabled = {
++    backends = [{ group = "group-0" }]
++    iap_config = {
++      enabled = false
++    }
++  }
+   google-managed = {
+     backends   = [{ group = "group-1" }]
+     iap_config = {}
+diff --git a/tests/modules/net_lb_app_int/iap.yaml b/tests/modules/net_lb_app_int/iap.yaml
+index ad73b8647..e9fac6b08 100644
+--- a/tests/modules/net_lb_app_int/iap.yaml
++++ b/tests/modules/net_lb_app_int/iap.yaml
+@@ -12,9 +12,16 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
++values:
++  google_compute_region_backend_service.default["disabled"]:
++    iap:
++      - enabled: false
++  google_compute_region_backend_service.default["google-managed"]:
++    iap:
++      - enabled: true
+ counts:
+   google_compute_forwarding_rule: 1
+   google_compute_health_check: 1
+-  google_compute_region_backend_service: 3
++  google_compute_region_backend_service: 4
+   google_compute_region_target_http_proxy: 1
+   google_compute_region_url_map: 1
+diff --git a/tests/modules/net_lb_app_int/tftest.yaml b/tests/modules/net_lb_app_int/tftest.yaml
+index 7672a7e6d..365a4eb3a 100644
+--- a/tests/modules/net_lb_app_int/tftest.yaml
++++ b/tests/modules/net_lb_app_int/tftest.yaml
+@@ -29,6 +29,7 @@ tests:
+   health-checks-ssl:
+   health-checks-tcp:
+   https:
++  iap:
+   logging:
+   negs:
+   ssl:
