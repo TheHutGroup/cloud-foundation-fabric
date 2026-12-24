@@ -35,13 +35,18 @@ resource "google_cloud_run_v2_service" "service" {
     }
   }
 
-  # Service-level cap shared by every revision receiving traffic. Cloud Run
-  # fixes it at creation and template-only updates never move it, so it must
-  # be sent explicitly or max_instance_count changes stop at the old value.
+  # Service-level limits shared by every revision receiving traffic. Cloud Run
+  # fixes the maximum at creation and template-only updates never move it, so it
+  # must be sent explicitly or max_instance_count changes stop at the old value.
+  # Cloud Run applies the minimum without a new revision.
   dynamic "scaling" {
-    for_each = try(var.service_config.scaling.service_max_instance_count, null) == null ? [] : [""]
+    for_each = (
+      try(var.service_config.scaling.service_max_instance_count, null) == null &&
+      try(var.service_config.scaling.service_min_instance_count, null) == null
+    ) ? [] : [""]
     content {
       max_instance_count = var.service_config.scaling.service_max_instance_count
+      min_instance_count = var.service_config.scaling.service_min_instance_count
     }
   }
 

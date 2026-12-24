@@ -14,6 +14,16 @@
  * limitations under the License.
  */
 
+variable "concurrent_change_check" {
+  description = "Fail when something other than this apply changed the unmanaged service since `generation` was read."
+  type = object({
+    generation    = number # read before the apply
+    identity      = string # account that runs the apply
+    error_message = string
+  })
+  default = null # no check
+}
+
 variable "containers" {
   description = "Containers in name => attributes format."
   type = map(object({
@@ -293,6 +303,7 @@ variable "service_config" {
       max_instance_count         = optional(number)
       min_instance_count         = optional(number)
       service_max_instance_count = optional(number)
+      service_min_instance_count = optional(number)
     }))
     timeout = optional(string)
   })

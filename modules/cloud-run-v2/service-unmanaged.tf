@@ -35,13 +35,18 @@ resource "google_cloud_run_v2_service" "service_unmanaged" {
     }
   }
 
-  # Service-level cap shared by every revision receiving traffic. Cloud Run
-  # fixes it at creation and template-only updates never move it, so it must
-  # be sent explicitly or max_instance_count changes stop at the old value.
+  # Service-level limits shared by every revision receiving traffic. Cloud Run
+  # fixes the maximum at creation and template-only updates never move it, so it
+  # must be sent explicitly or max_instance_count changes stop at the old value.
+  # Cloud Run applies the minimum without a new revision.
   dynamic "scaling" {
-    for_each = try(var.service_config.scaling.service_max_instance_count, null) == null ? [] : [""]
+    for_each = (
+      try(var.service_config.scaling.service_max_instance_count, null) == null &&
+      try(var.service_config.scaling.service_min_instance_count, null) == null
+    ) ? [] : [""]
     content {
       max_instance_count = var.service_config.scaling.service_max_instance_count
+      min_instance_count = var.service_config.scaling.service_min_instance_count
     }
   }
 
@@ -283,11 +288,24 @@ resource "google_cloud_run_v2_service" "service_unmanaged" {
       build_config,
       client,
       client_version,
-      template[0].revision,
-      template[0].annotations["run.googleapis.com/operation-id"],
+      template[0].annotations,
       template[0].containers,
+      template[0].health_check_disabled,
+      template[0].labels,
+      template[0].session_affinity,
       template[0].volumes,
-      template[0].labels
     ]
+    # Terraform sends the whole service as it read it at refresh, so a change
+    # made by someone else during the apply may be silently reverted. Each accepted
+    # update is expected to raise `generation` by one, so a larger rise usually
+    # means someone else's change, but a provider retry can also cause it.
+    postcondition {
+      condition = var.concurrent_change_check == null ? true : (
+        self.last_modifier != var.concurrent_change_check.identity ||
+        tonumber(self.generation) <= var.concurrent_change_check.generation + 1
+      )
+      # evaluated even when the variable is null
+      error_message = try(var.concurrent_change_check.error_message, "")
+    }
   }
 }
