@@ -1,8 +1,9 @@
 # THG patches for v56.2.0
 
 This file describes every THG change on `thg/v56.2.0-custom` relative to
-upstream `v56.2.0`. The branch carries 15 commits, released as revisions
-`v56.2.0-thg-r1` to `v56.2.0-thg-r8`.
+upstream `v56.2.0`. The branch carries 16 such changes, one commit each, released
+as revisions `v56.2.0-thg-r1` to `v56.2.0-thg-r9`. Commits that only update this
+file or the exports are not listed.
 
 Each commit is also exported to [`PATCHES_v56.2.0/`](PATCHES_v56.2.0/) for
 reference. The branch and its tags remain the source of truth.
@@ -26,6 +27,7 @@ reference. The branch and its tags remain the source of truth.
 | [0013](#0013-and-0014--service-level-maximum-instances) | r7 | `caf14ba78` | `cloud-run-v2` | Service-level maximum instances | No |
 | [0014](#0013-and-0014--service-level-maximum-instances) | r7 | `7fddb62af` | `cloud-run-v2` | README table of contents for 0013 | No |
 | [0015](#0015--native-cloud-sql-maintenance-target) | r8 | `74e4d2f15` | `cloudsql-instance` | Native maintenance version | No |
+| [0016](#0016--unmanaged-cloud-run-releases) | r9 | `bcbac47d0` | `cloud-run-v2` | Revision name, service-level minimum, concurrent change check | No |
 
 ## v56.2.0-thg-r1 — initial patch set
 
@@ -201,11 +203,41 @@ primary outputs and replica isolation. They do not submit live maintenance.
 
 This patch is not on the fork's `master`, so port it from this branch.
 
+## v56.2.0-thg-r9 — Cloud Run services deployed by app pipelines
+
+### 0016 — Unmanaged Cloud Run releases
+
+- **Why:** app pipelines deploy with `gcloud`, which can pin a revision name.
+  Terraform ignored the name, so it sent its own changes under the old one and
+  got a 409. It also removed app settings the pipeline had made, could not set a
+  service-level minimum, and could revert a release made during an apply.
+- **Change:**
+  - stops ignoring `template[0].revision` on the unmanaged service, so the
+    caller decides the name;
+  - ignores all `template[0].annotations` (previously only the operation ID),
+    `session_affinity` and `health_check_disabled` there. `encryption_key`,
+    `node_selector`, `gpu_zonal_redundancy_disabled` and `service_mesh` stay
+    managed;
+  - adds `service_config.scaling.service_min_instance_count` to managed and
+    unmanaged services, and renames the README section added by 0013 to
+    "Service-level instance limits";
+  - adds a nullable `concurrent_change_check`. A postcondition on the unmanaged
+    service fails the apply when `identity` made the last change and
+    `generation` rose by more than one.
+- **Callers:** **breaking for unmanaged services.** They must now be passed the
+  live revision name in `revision.name`, without the `<service>-` prefix, or
+  they plan `revision -> null`. The other two inputs default to off.
+- **Upgrade:** v60.0.0 still ignores `template[0].revision` and has no
+  service-level minimum, so port this patch. It builds on 0008 and 0013.
+
+This patch is not on the fork's `master`, so port it from this branch.
+
 ## Using the exported patches
 
 Files in `PATCHES_v56.2.0/` are numbered in commit order, and each one records
 its original commit hash, author and message. Applied in order to upstream
-`v56.2.0`, they reproduce `v56.2.0-thg-r8` exactly:
+`v56.2.0`, they reproduce the tree of `bcbac47d0` exactly, which is
+`v56.2.0-thg-r9` apart from later changes to this file and the exports:
 
 ```bash
 git checkout -b <branch> v56.2.0
@@ -219,6 +251,6 @@ After adding a revision, describe it here and export each new patch commit,
 continuing the numbering:
 
 ```bash
-git format-patch -1 -N --no-signature --start-number 16 \
+git format-patch -1 -N --no-signature --start-number 17 \
   -o PATCHES_v56.2.0 <commit>
 ```
