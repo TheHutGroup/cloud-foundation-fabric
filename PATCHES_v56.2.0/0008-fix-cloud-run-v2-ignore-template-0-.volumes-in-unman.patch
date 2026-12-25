@@ -1,0 +1,42 @@
+From 5977d057dfac65b8ddbbb8b7eaf4c807ba16fa61 Mon Sep 17 00:00:00 2001
+From: Mykhailo Salo <mykhailo.salo@thgingenuity.com>
+Date: Thu, 25 Jun 2026 17:32:34 +0300
+Subject: [PATCH] fix(cloud-run-v2): ignore template[0].volumes in unmanaged
+ variants
+
+Unmanaged service and workerpool ignore template[0].containers (incl.
+volume_mounts) but not template[0].volumes, so a volume added by a deploy
+pipeline gets deleted while its mount is preserved, producing an
+inconsistent spec the Cloud Run API rejects. Job variant already ignores
+the whole template[0].template, which covers volumes.
+
+Refs: TheHutGroup/thgingenuity-gcp-workload-factory#4997
+---
+ modules/cloud-run-v2/service-unmanaged.tf    | 1 +
+ modules/cloud-run-v2/workerpool-unmanaged.tf | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/modules/cloud-run-v2/service-unmanaged.tf b/modules/cloud-run-v2/service-unmanaged.tf
+index 800e013f4..555046609 100644
+--- a/modules/cloud-run-v2/service-unmanaged.tf
++++ b/modules/cloud-run-v2/service-unmanaged.tf
+@@ -276,6 +276,7 @@ resource "google_cloud_run_v2_service" "service_unmanaged" {
+       template[0].revision,
+       template[0].annotations["run.googleapis.com/operation-id"],
+       template[0].containers,
++      template[0].volumes,
+       template[0].labels
+     ]
+   }
+diff --git a/modules/cloud-run-v2/workerpool-unmanaged.tf b/modules/cloud-run-v2/workerpool-unmanaged.tf
+index 5f05eca58..248123987 100644
+--- a/modules/cloud-run-v2/workerpool-unmanaged.tf
++++ b/modules/cloud-run-v2/workerpool-unmanaged.tf
+@@ -187,6 +187,7 @@ resource "google_cloud_run_v2_worker_pool" "default_unmanaged" {
+       client_version,
+       template[0].annotations["run.googleapis.com/operation-id"],
+       template[0].containers,
++      template[0].volumes,
+       template[0].labels
+     ]
+   }

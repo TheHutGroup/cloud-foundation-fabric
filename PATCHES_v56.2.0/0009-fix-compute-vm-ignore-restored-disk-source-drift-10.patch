@@ -1,0 +1,61 @@
+From 203a7bed1015d7e4fe93fec8d32f43a45976ced3 Mon Sep 17 00:00:00 2001
+From: Rustam Tsurik <123961262+thg-rustamtsurik@users.noreply.github.com>
+Date: Mon, 6 Jul 2026 11:56:50 +0300
+Subject: [PATCH] fix(compute-vm): ignore restored disk source drift (#10)
+
+Manual restores from persistent disk snapshots or instant snapshots can leave managed disks with source fields that differ from the module configuration. Terraform then tries to clear those source fields during refresh/plan, which forces disk replacement and cascades into VM replacement when the boot disk source changes.
+
+Ignore image, snapshot, source_disk and source_instant_snapshot drift on zonal compute disks. Regional disks ignore snapshot and source_disk only because google_compute_region_disk in google/google-beta 7.36.0 does not expose source_instant_snapshot in its schema.
+
+Validated with terraform validate against hashicorp/google and hashicorp/google-beta 7.36.0 in a temporary module copy.
+---
+ modules/compute-vm/disks.tf | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/modules/compute-vm/disks.tf b/modules/compute-vm/disks.tf
+index 7e06b90e1..6089ae014 100644
+--- a/modules/compute-vm/disks.tf
++++ b/modules/compute-vm/disks.tf
+@@ -66,9 +66,13 @@ resource "google_compute_disk" "boot" {
+   }
+ 
+   # This prevents the VM from being re-created when the image family updates
++  # or when the disk is restored from a snapshot manually.
+   lifecycle {
+     ignore_changes = [
+-      image
++      image,
++      snapshot,
++      source_disk,
++      source_instant_snapshot
+     ]
+   }
+ }
+@@ -104,6 +108,15 @@ resource "google_compute_disk" "disks" {
+       )
+     }
+   }
++
++  lifecycle {
++    ignore_changes = [
++      image,
++      snapshot,
++      source_disk,
++      source_instant_snapshot
++    ]
++  }
+ }
+ 
+ resource "google_compute_region_disk" "disks" {
+@@ -139,4 +152,11 @@ resource "google_compute_region_disk" "disks" {
+ 
+     }
+   }
++
++  lifecycle {
++    ignore_changes = [
++      snapshot,
++      source_disk
++    ]
++  }
+ }

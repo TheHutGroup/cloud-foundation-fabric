@@ -1,0 +1,270 @@
+From 74e4d2f1520faa975ab91bcc39df08e9caa6a2e9 Mon Sep 17 00:00:00 2001
+From: "Alexander T." <126874358+sasa4uk@users.noreply.github.com>
+Date: Wed, 18 Nov 2026 14:29:36 +0100
+Subject: [PATCH] feat(cloudsql-instance): expose native maintenance version
+ for r8 (#16)
+
+* feat(cloudsql-instance): expose native maintenance version
+
+* docs: record Cloud SQL maintenance patch for r8
+---
+ PATCHES.md                                    | 19 +++++
+ modules/cloudsql-instance/README.md           | 65 ++++++++--------
+ modules/cloudsql-instance/main.tf             |  1 +
+ modules/cloudsql-instance/outputs.tf          | 10 +++
+ .../tests/maintenance.tftest.hcl              | 74 +++++++++++++++++++
+ modules/cloudsql-instance/variables.tf        |  6 ++
+ 6 files changed, 144 insertions(+), 31 deletions(-)
+ create mode 100644 PATCHES.md
+ create mode 100644 modules/cloudsql-instance/tests/maintenance.tftest.hcl
+
+diff --git a/PATCHES.md b/PATCHES.md
+new file mode 100644
+index 000000000..773c96911
+--- /dev/null
++++ b/PATCHES.md
+@@ -0,0 +1,19 @@
++# THG patches for v56.2.0
++
++## v56.2.0-thg-r8 — native Cloud SQL maintenance target
++
++Adds nullable `maintenance_version` to `modules/cloudsql-instance` and passes it
++to `google_sql_database_instance.primary` only. Exposes primary installed and
++available maintenance-version outputs. Existing callers default to null;
++replicas receive no independent target. Google handles associated replica
++maintenance when the primary is updated.
++
++The patch is based on `v56.2.0-thg-r7` on `thg/v56.2.0-custom`, preserving prior
++THG patches. It does not change provider version requirements. Workload Factory
++performs live target validation and reports disruption before apply.
++
++Mocked Terraform tests cover explicit primary pass-through, default omission,
++primary outputs and replica isolation. They do not submit live maintenance.
++
++For earlier revisions, consult the immutable `v56.2.0-thg-r1` through
++`v56.2.0-thg-r7` tags and their commit history.
+diff --git a/modules/cloudsql-instance/README.md b/modules/cloudsql-instance/README.md
+index 15660ed98..27bc4b963 100644
+--- a/modules/cloudsql-instance/README.md
++++ b/modules/cloudsql-instance/README.md
+@@ -451,11 +451,11 @@ module "db" {
+ | name | description | type | required | default |
+ |---|---|:---:|:---:|:---:|
+ | [database_version](variables.tf#L96) | Database type and version to create. | <code>string</code> | ✓ |  |
+-| [name](variables.tf#L213) | Name of primary instance. | <code>string</code> | ✓ |  |
+-| [network_config](variables.tf#L218) | Network configuration for the instance. Only one between private_network and psc_config can be used. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> | ✓ |  |
+-| [project_id](variables.tf#L278) | The ID of the project where this instances will be created. | <code>string</code> | ✓ |  |
+-| [region](variables.tf#L283) | Region of the primary instance. | <code>string</code> | ✓ |  |
+-| [tier](variables.tf#L336) | The machine type to use for the instances. | <code>string</code> | ✓ |  |
++| [name](variables.tf#L219) | Name of primary instance. | <code>string</code> | ✓ |  |
++| [network_config](variables.tf#L224) | Network configuration for the instance. Only one between private_network and psc_config can be used. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> | ✓ |  |
++| [project_id](variables.tf#L284) | The ID of the project where this instances will be created. | <code>string</code> | ✓ |  |
++| [region](variables.tf#L289) | Region of the primary instance. | <code>string</code> | ✓ |  |
++| [tier](variables.tf#L342) | The machine type to use for the instances. | <code>string</code> | ✓ |  |
+ | [activation_policy](variables.tf#L17) | This variable specifies when the instance should be active. Can be either ALWAYS, NEVER or ON_DEMAND. Default is ALWAYS. | <code>string</code> |  | <code>&#34;ALWAYS&#34;</code> |
+ | [availability_type](variables.tf#L28) | Availability type for the primary replica. Either `ZONAL` or `REGIONAL`. | <code>string</code> |  | <code>&#34;ZONAL&#34;</code> |
+ | [backup_configuration](variables.tf#L34) | Backup settings for primary instance. Set to null to leave existing GCP backup settings unmanaged. When set, all fields are managed by Terraform including disabling backups when enabled=false. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null</code> |
+@@ -475,37 +475,40 @@ module "db" {
+ | [insights_config](variables.tf#L150) | Query Insights configuration. Defaults to null which disables Query Insights. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null</code> |
+ | [labels](variables.tf#L162) | Labels to be attached to all instances. | <code>map&#40;string&#41;</code> |  | <code>null</code> |
+ | [maintenance_config](variables.tf#L168) | Set maintenance window configuration and maintenance deny period (up to 90 days). Date format: 'yyyy-mm-dd'. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+-| [managed_connection_pooling_config](variables.tf#L203) | Configuration for Managed Connection Pooling. NOTE: This feature is only available for PostgreSQL on Enterprise Plus edition instances. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+-| [password_validation_policy](variables.tf#L254) | Password validation policy configuration for instances. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null</code> |
+-| [prefix](variables.tf#L268) | Optional prefix used to generate instance names. | <code>string</code> |  | <code>null</code> |
+-| [replicas](variables.tf#L288) | Map of NAME=> {REGION, KMS_KEY, AVAILABILITY_TYPE, TIER} for additional read replicas. Set TIER to override the primary's machine type per replica. Set to null to disable replica creation. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+-| [root_password](variables.tf#L300) | Root password of the Cloud SQL instance, or flag to create a random password. Required for MS SQL Server. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+-| [ssl](variables.tf#L314) | Setting to enable SSL, set config and certificates. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+-| [terraform_deletion_protection](variables.tf#L329) | Prevent terraform from deleting instances. | <code>bool</code> |  | <code>true</code> |
+-| [time_zone](variables.tf#L341) | The time_zone to be used by the database engine (supported only for SQL Server), in SQL Server timezone format. | <code>string</code> |  | <code>null</code> |
+-| [users](variables.tf#L347) | Map of users to create in the primary instance (and replicated to other replicas). For MySQL, anything after the first `@` (if present) will be used as the user's host. Set PASSWORD to null if you want to get an autogenerated password. The user types available are: 'BUILT_IN', 'CLOUD_IAM_USER' or 'CLOUD_IAM_SERVICE_ACCOUNT'. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
++| [maintenance_version](variables.tf#L203) | Explicit maintenance version for the primary. Google updates associated replicas before the primary. | <code>string</code> |  | <code>null</code> |
++| [managed_connection_pooling_config](variables.tf#L209) | Configuration for Managed Connection Pooling. NOTE: This feature is only available for PostgreSQL on Enterprise Plus edition instances. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
++| [password_validation_policy](variables.tf#L260) | Password validation policy configuration for instances. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null</code> |
++| [prefix](variables.tf#L274) | Optional prefix used to generate instance names. | <code>string</code> |  | <code>null</code> |
++| [replicas](variables.tf#L294) | Map of NAME=> {REGION, KMS_KEY, AVAILABILITY_TYPE, TIER} for additional read replicas. Set TIER to override the primary's machine type per replica. Set to null to disable replica creation. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
++| [root_password](variables.tf#L306) | Root password of the Cloud SQL instance, or flag to create a random password. Required for MS SQL Server. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
++| [ssl](variables.tf#L320) | Setting to enable SSL, set config and certificates. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
++| [terraform_deletion_protection](variables.tf#L335) | Prevent terraform from deleting instances. | <code>bool</code> |  | <code>true</code> |
++| [time_zone](variables.tf#L347) | The time_zone to be used by the database engine (supported only for SQL Server), in SQL Server timezone format. | <code>string</code> |  | <code>null</code> |
++| [users](variables.tf#L353) | Map of users to create in the primary instance (and replicated to other replicas). For MySQL, anything after the first `@` (if present) will be used as the user's host. Set PASSWORD to null if you want to get an autogenerated password. The user types available are: 'BUILT_IN', 'CLOUD_IAM_USER' or 'CLOUD_IAM_SERVICE_ACCOUNT'. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+ 
+ ## Outputs
+ 
+ | name | description | sensitive |
+ |---|---|:---:|
+-| [client_certificates](outputs.tf#L24) | The CA Certificate used to connect to the SQL Instance via SSL. | ✓ |
+-| [connection_name](outputs.tf#L30) | Connection name of the primary instance. |  |
+-| [connection_names](outputs.tf#L35) | Connection names of all instances. |  |
+-| [dns_name](outputs.tf#L43) | The dns name of the instance. |  |
+-| [dns_names](outputs.tf#L48) | Dns names of all instances. |  |
+-| [id](outputs.tf#L56) | Fully qualified primary instance id. |  |
+-| [ids](outputs.tf#L61) | Fully qualified ids of all instances. |  |
+-| [instances](outputs.tf#L69) | Cloud SQL instance resources. | ✓ |
+-| [ip](outputs.tf#L75) | IP address of the primary instance. |  |
+-| [ips](outputs.tf#L80) | IP addresses of all instances. |  |
+-| [name](outputs.tf#L88) | Name of the primary instance. |  |
+-| [names](outputs.tf#L93) | Names of all instances. |  |
+-| [psc_service_attachment_link](outputs.tf#L101) | The link to service attachment of PSC instance. |  |
+-| [psc_service_attachment_links](outputs.tf#L106) | Links to service attachment of PSC instances. |  |
+-| [self_link](outputs.tf#L114) | Self link of the primary instance. |  |
+-| [self_links](outputs.tf#L119) | Self links of all instances. |  |
+-| [user_passwords](outputs.tf#L127) | Map of containing the password of all users created through terraform. | ✓ |
++| [available_maintenance_versions](outputs.tf#L24) | Available maintenance versions for the primary instance. |  |
++| [client_certificates](outputs.tf#L29) | The CA Certificate used to connect to the SQL Instance via SSL. | ✓ |
++| [connection_name](outputs.tf#L35) | Connection name of the primary instance. |  |
++| [connection_names](outputs.tf#L40) | Connection names of all instances. |  |
++| [dns_name](outputs.tf#L48) | The dns name of the instance. |  |
++| [dns_names](outputs.tf#L53) | Dns names of all instances. |  |
++| [id](outputs.tf#L61) | Fully qualified primary instance id. |  |
++| [ids](outputs.tf#L66) | Fully qualified ids of all instances. |  |
++| [instances](outputs.tf#L74) | Cloud SQL instance resources. | ✓ |
++| [ip](outputs.tf#L80) | IP address of the primary instance. |  |
++| [ips](outputs.tf#L85) | IP addresses of all instances. |  |
++| [maintenance_version](outputs.tf#L93) | Installed maintenance version of the primary instance. |  |
++| [name](outputs.tf#L98) | Name of the primary instance. |  |
++| [names](outputs.tf#L103) | Names of all instances. |  |
++| [psc_service_attachment_link](outputs.tf#L111) | The link to service attachment of PSC instance. |  |
++| [psc_service_attachment_links](outputs.tf#L116) | Links to service attachment of PSC instances. |  |
++| [self_link](outputs.tf#L124) | Self link of the primary instance. |  |
++| [self_links](outputs.tf#L129) | Self links of all instances. |  |
++| [user_passwords](outputs.tf#L137) | Map of containing the password of all users created through terraform. | ✓ |
+ 
+ ## Fixtures
+ 
+diff --git a/modules/cloudsql-instance/main.tf b/modules/cloudsql-instance/main.tf
+index 0914f2b5e..f93aba68a 100644
+--- a/modules/cloudsql-instance/main.tf
++++ b/modules/cloudsql-instance/main.tf
+@@ -92,6 +92,7 @@ resource "google_sql_database_instance" "primary" {
+   name                = "${local.prefix}${var.name}"
+   region              = local.region
+   database_version    = var.database_version
++  maintenance_version = var.maintenance_version
+   encryption_key_name = local.encryption_key_name
+   root_password       = var.root_password.random_password ? random_password.root_password[0].result : var.root_password.password
+ 
+diff --git a/modules/cloudsql-instance/outputs.tf b/modules/cloudsql-instance/outputs.tf
+index 80b1cdcdf..e871e0d3c 100644
+--- a/modules/cloudsql-instance/outputs.tf
++++ b/modules/cloudsql-instance/outputs.tf
+@@ -21,6 +21,11 @@ locals {
+   )
+ }
+ 
++output "available_maintenance_versions" {
++  description = "Available maintenance versions for the primary instance."
++  value       = google_sql_database_instance.primary.available_maintenance_versions
++}
++
+ output "client_certificates" {
+   description = "The CA Certificate used to connect to the SQL Instance via SSL."
+   value       = google_sql_ssl_cert.client_certificates
+@@ -85,6 +90,11 @@ output "ips" {
+   }
+ }
+ 
++output "maintenance_version" {
++  description = "Installed maintenance version of the primary instance."
++  value       = google_sql_database_instance.primary.maintenance_version
++}
++
+ output "name" {
+   description = "Name of the primary instance."
+   value       = google_sql_database_instance.primary.name
+diff --git a/modules/cloudsql-instance/tests/maintenance.tftest.hcl b/modules/cloudsql-instance/tests/maintenance.tftest.hcl
+new file mode 100644
+index 000000000..dfa6272bc
+--- /dev/null
++++ b/modules/cloudsql-instance/tests/maintenance.tftest.hcl
+@@ -0,0 +1,74 @@
++# Copyright 2026 Google LLC
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     https://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
++mock_provider "google" {}
++mock_provider "google-beta" {
++  mock_resource "google_sql_database_instance" {
++    defaults = {
++      maintenance_version            = "POSTGRES_16_13.R20260501.01_00"
++      available_maintenance_versions = ["POSTGRES_16_14.R20260712.01_06"]
++    }
++  }
++}
++mock_provider "random" {}
++
++variables {
++  project_id       = "test-project"
++  name             = "test-db"
++  region           = "europe-west2"
++  database_version = "POSTGRES_16"
++  tier             = "db-custom-2-7680"
++  network_config   = { connectivity = { public_ipv4 = true } }
++}
++
++run "explicit_primary_target" {
++  command = plan
++  variables {
++    maintenance_version = "POSTGRES_16_14.R20260712.01_06"
++  }
++  assert {
++    condition     = google_sql_database_instance.primary.maintenance_version == "POSTGRES_16_14.R20260712.01_06"
++    error_message = "The explicit maintenance target must reach the primary."
++  }
++  assert {
++    condition     = output.maintenance_version == "POSTGRES_16_14.R20260712.01_06"
++    error_message = "The primary maintenance version must be exposed."
++  }
++}
++
++run "omitted_target" {
++  command = plan
++  assert {
++    condition     = var.maintenance_version == null
++    error_message = "Existing callers must not acquire an explicit target."
++  }
++}
++
++run "replicas_keep_provider_managed_version" {
++  command = apply
++  variables {
++    maintenance_version = "POSTGRES_16_14.R20260712.01_06"
++    replicas = {
++      reader = { region = "europe-west2" }
++    }
++  }
++  assert {
++    condition     = google_sql_database_instance.replicas["reader"].maintenance_version == "POSTGRES_16_13.R20260501.01_00"
++    error_message = "The primary target must not be assigned independently to replicas."
++  }
++  assert {
++    condition     = output.available_maintenance_versions == tolist(["POSTGRES_16_14.R20260712.01_06"])
++    error_message = "Available versions must come from the primary."
++  }
++}
+diff --git a/modules/cloudsql-instance/variables.tf b/modules/cloudsql-instance/variables.tf
+index c106e94a9..ec075c291 100644
+--- a/modules/cloudsql-instance/variables.tf
++++ b/modules/cloudsql-instance/variables.tf
+@@ -200,6 +200,12 @@ variable "maintenance_config" {
+   }
+ }
+ 
++variable "maintenance_version" {
++  description = "Explicit maintenance version for the primary. Google updates associated replicas before the primary."
++  type        = string
++  default     = null
++}
++
+ variable "managed_connection_pooling_config" {
+   description = "Configuration for Managed Connection Pooling. NOTE: This feature is only available for PostgreSQL on Enterprise Plus edition instances."
+   type = object({

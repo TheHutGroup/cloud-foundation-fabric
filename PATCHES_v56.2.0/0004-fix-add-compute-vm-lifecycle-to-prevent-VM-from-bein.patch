@@ -1,0 +1,28 @@
+From e9d53b5cc21dba65554c7e0b6ff63371c42fc5e7 Mon Sep 17 00:00:00 2001
+From: Rustam Tsurik <tsurikr@thehutgroup.com>
+Date: Tue, 3 Mar 2026 17:28:19 +0200
+Subject: [PATCH] fix: add compute-vm lifecycle to prevent VM from being
+ recreated when image family updates
+
+---
+ modules/compute-vm/disks.tf | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/modules/compute-vm/disks.tf b/modules/compute-vm/disks.tf
+index c04258160..7e06b90e1 100644
+--- a/modules/compute-vm/disks.tf
++++ b/modules/compute-vm/disks.tf
+@@ -64,6 +64,13 @@ resource "google_compute_disk" "boot" {
+       )
+     }
+   }
++
++  # This prevents the VM from being re-created when the image family updates
++  lifecycle {
++    ignore_changes = [
++      image
++    ]
++  }
+ }
+ 
+ resource "google_compute_disk" "disks" {

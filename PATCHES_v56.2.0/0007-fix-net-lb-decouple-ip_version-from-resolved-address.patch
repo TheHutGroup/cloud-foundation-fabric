@@ -1,0 +1,50 @@
+From 3ccd62b5a083a86c8584217086ad20d8146ae75a Mon Sep 17 00:00:00 2001
+From: Michael Salo <mykhailo.salo@thgingenuity.com>
+Date: Wed, 22 Apr 2026 18:15:46 +0300
+Subject: [PATCH] fix(net-lb): decouple ip_version from resolved address (#8)
+
+---
+ modules/net-lb-app-ext/main.tf | 2 +-
+ modules/net-lb-ext/main.tf     | 2 +-
+ modules/net-lb-int/main.tf     | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/modules/net-lb-app-ext/main.tf b/modules/net-lb-app-ext/main.tf
+index c86a90be4..82fd112c8 100644
+--- a/modules/net-lb-app-ext/main.tf
++++ b/modules/net-lb-app-ext/main.tf
+@@ -65,7 +65,7 @@ resource "google_compute_global_forwarding_rule" "default" {
+   description = each.value.description
+   ip_address  = try(local.ctx.addresses[each.value.address], each.value.address)
+   ip_protocol = "TCP"
+-  ip_version  = each.value.address != null ? null : each.value.ipv6 == true ? "IPV6" : "IPV4" # do not set if address is provided
++  ip_version  = each.value.ipv6 == true ? "IPV6" : null # leave null so GCP infers from ip_address; avoids known-after-apply cascade when address resolves from partially-unknown context map
+   load_balancing_scheme = (
+     var.use_classic_version ? "EXTERNAL" : "EXTERNAL_MANAGED"
+   )
+diff --git a/modules/net-lb-ext/main.tf b/modules/net-lb-ext/main.tf
+index a186a00ed..3e54a2c2f 100644
+--- a/modules/net-lb-ext/main.tf
++++ b/modules/net-lb-ext/main.tf
+@@ -50,7 +50,7 @@ resource "google_compute_forwarding_rule" "default" {
+     : lookup(local.ctx.addresses, each.value.address, each.value.address)
+   )
+   ip_protocol = each.value.protocol
+-  ip_version  = each.value.address != null ? null : each.value.ipv6 == true ? "IPV6" : "IPV4" # do not set if address is provided
++  ip_version  = each.value.ipv6 == true ? "IPV6" : null # leave null so GCP infers from ip_address; avoids known-after-apply cascade when address resolves from partially-unknown context map
+   backend_service = (
+     google_compute_region_backend_service.default.self_link
+   )
+diff --git a/modules/net-lb-int/main.tf b/modules/net-lb-int/main.tf
+index 273b5cc95..d5db53341 100644
+--- a/modules/net-lb-int/main.tf
++++ b/modules/net-lb-int/main.tf
+@@ -65,7 +65,7 @@ resource "google_compute_forwarding_rule" "default" {
+   description = each.value.description
+   ip_address  = try(local.ctx.addresses[each.value.address], each.value.address)
+   ip_protocol = each.value.protocol
+-  ip_version  = each.value.address != null ? null : each.value.ipv6 == true ? "IPV6" : "IPV4" # do not set if address is provided
++  ip_version  = each.value.ipv6 == true ? "IPV6" : null # leave null so GCP infers from ip_address; avoids known-after-apply cascade when address resolves from partially-unknown context map
+   backend_service = (
+     google_compute_region_backend_service.default.self_link
+   )

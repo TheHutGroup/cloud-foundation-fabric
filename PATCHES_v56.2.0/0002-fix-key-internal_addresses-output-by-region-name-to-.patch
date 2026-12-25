@@ -1,0 +1,26 @@
+From 7eba10aec54b16a588e7074fdb675fd8bc0d5b9c Mon Sep 17 00:00:00 2001
+From: Mykhailo Salo <michaels@uk2group.com>
+Date: Mon, 9 Feb 2026 22:17:22 +0200
+Subject: [PATCH] fix: key internal_addresses output by region/name to avoid
+ duplicates
+
+The upstream net-address module keys internal_addresses output by
+address.name only, which causes duplicate key errors when the same
+address name exists in multiple regions. Key by region/name instead.
+---
+ modules/net-address/outputs.tf | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/modules/net-address/outputs.tf b/modules/net-address/outputs.tf
+index 3e725b1ca..8d440d699 100644
+--- a/modules/net-address/outputs.tf
++++ b/modules/net-address/outputs.tf
+@@ -34,7 +34,7 @@ output "internal_addresses" {
+   description = "Allocated internal addresses."
+   value = {
+     for address in google_compute_address.internal :
+-    address.name => address
++    "${address.region}/${address.name}" => address
+   }
+ }
+ 

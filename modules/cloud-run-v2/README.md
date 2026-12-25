@@ -22,7 +22,8 @@ Cloud Run Services and Jobs, with support for IAM roles and Eventarc trigger cre
 - [IAP Configuration](#iap-configuration)
 - [Adding GPUs](#adding-gpus)
 - [Multi-Region Service](#multi-region-service)
-- [Service-level maximum instances](#service-level-maximum-instances)
+- [Service-level instance limits](#service-level-instance-limits)
+- [Unmanaged revisions](#unmanaged-revisions)
 - [Variables](#variables)
 - [Outputs](#outputs)
 - [Fixtures](#fixtures)
@@ -1002,9 +1003,11 @@ module "cloud_run" {
 }
 # tftest inventory=multiregion.yaml
 ```
-## Service-level maximum instances
+## Service-level instance limits
 
 `service_config.scaling.max_instance_count` only sets the revision-level cap (`template.scaling`). Cloud Run also keeps a service-level cap (`Service.scaling.maxInstanceCount`, shown as `run.googleapis.com/maxScale` on the service) that is fixed when the service is first created and is not touched by later template updates, so a raised `max_instance_count` never takes effect on an existing service. Set `service_max_instance_count` to manage that cap too; the effective limit is the lower of the two, so passing the same value keeps them in step.
+
+The minimum also exists at both levels. `service_config.scaling.min_instance_count` is stored on each revision, so changing it creates a new one. `service_config.scaling.service_min_instance_count` sets `Service.scaling.minInstanceCount`, which applies to the revisions receiving traffic; Cloud Run applies it without a new revision. It is Computed, so removing it leaves the last value in place; pass `0` to lower it.
 
 ```hcl
 module "cloud_run" {
@@ -1021,7 +1024,49 @@ module "cloud_run" {
     scaling = {
       max_instance_count         = 50
       service_max_instance_count = 50
+      service_min_instance_count = 2
     }
+  }
+  deletion_protection = false
+}
+# tftest skip
+```
+## Unmanaged revisions
+
+This section covers services only (`type = "SERVICE"`).
+
+With `managed_revision = false` a deployment pipeline owns the containers, volumes, revision labels, revision annotations, session affinity and health check switch: Terraform ignores changes to them. Everything else in the template stays managed.
+
+**Callers must pass the live revision name.** `revision.name` is applied to existing unmanaged services, so when the live template carries a name and it is not passed, the plan shows `revision -> null`. Pass the live name without its `<service>-` prefix to keep it, or omit it to let Cloud Run generate a new one. Sending a changed template under an existing name fails with `409: already exists`.
+
+Terraform sends the whole service as it read it at refresh, so a release made during an apply can be reverted. Set `concurrent_change_check` to fail the apply when this happens: it compares the service's `generation` after the apply with the one read before it, and only fires when `identity` made the last change. Applying again passes, but does not restore the release. `concurrent_change_check` has no effect on jobs, worker pools or managed services.
+
+The check has limits:
+
+- **False failure:** the provider retries after an error although the first request was accepted.
+- **Missed:** another change lands, then the apply's own update fails. Only that error is shown, and the next apply is green.
+
+If an apply fails for any reason while a release was running, release again before applying again.
+
+```hcl
+module "cloud_run" {
+  source     = "./fabric/modules/cloud-run-v2"
+  project_id = var.project_id
+  region     = var.region
+  name       = "hello"
+  containers = {
+    hello = {
+      image = "us-docker.pkg.dev/cloudrun/container/hello"
+    }
+  }
+  managed_revision = false
+  revision = {
+    name = "00002-abc"
+  }
+  concurrent_change_check = {
+    generation    = 7
+    identity      = "apply@my-project.iam.gserviceaccount.com"
+    error_message = "The service changed during this apply."
   }
   deletion_protection = false
 }
@@ -1032,26 +1077,27 @@ module "cloud_run" {
 
 | name | description | type | required | default |
 |---|---|:---:|:---:|:---:|
-| [name](variables.tf#L182) | Name used for Cloud Run service. | <code>string</code> | ✓ |  |
-| [project_id](variables.tf#L187) | Project id used for all resources. | <code>string</code> | ✓ |  |
-| [region](variables.tf#L192) | Region used for all resources. | <code>string</code> | ✓ |  |
-| [containers](variables.tf#L17) | Containers in name => attributes format. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [context](variables.tf#L97) | Context-specific interpolations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [deletion_protection](variables.tf#L119) | Deletion protection setting for this Cloud Run service. | <code>string</code> |  | <code>null</code> |
-| [encryption_key](variables.tf#L125) | The full resource name of the Cloud KMS CryptoKey. | <code>string</code> |  | <code>null</code> |
-| [iam](variables.tf#L131) | IAM bindings for Cloud Run service in {ROLE => [MEMBERS]} format. | <code>map&#40;list&#40;string&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [job_config](variables.tf#L137) | Cloud Run Job specific configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [labels](variables.tf#L152) | Resource labels. | <code>map&#40;string&#41;</code> |  | <code>&#123;&#125;</code> |
-| [launch_stage](variables.tf#L158) | The launch stage as defined by Google Cloud Platform Launch Stages. | <code>string</code> |  | <code>null</code> |
-| [managed_revision](variables.tf#L175) | Whether the Terraform module should control the deployment of revisions. | <code>bool</code> |  | <code>true</code> |
-| [revision](variables.tf#L197) | Revision template configurations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [name](variables.tf#L192) | Name used for Cloud Run service. | <code>string</code> | ✓ |  |
+| [project_id](variables.tf#L197) | Project id used for all resources. | <code>string</code> | ✓ |  |
+| [region](variables.tf#L202) | Region used for all resources. | <code>string</code> | ✓ |  |
+| [concurrent_change_check](variables.tf#L17) | Fail when something other than this apply changed the unmanaged service since `generation` was read. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null &#35; no check</code> |
+| [containers](variables.tf#L27) | Containers in name => attributes format. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [context](variables.tf#L107) | Context-specific interpolations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [deletion_protection](variables.tf#L129) | Deletion protection setting for this Cloud Run service. | <code>string</code> |  | <code>null</code> |
+| [encryption_key](variables.tf#L135) | The full resource name of the Cloud KMS CryptoKey. | <code>string</code> |  | <code>null</code> |
+| [iam](variables.tf#L141) | IAM bindings for Cloud Run service in {ROLE => [MEMBERS]} format. | <code>map&#40;list&#40;string&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [job_config](variables.tf#L147) | Cloud Run Job specific configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [labels](variables.tf#L162) | Resource labels. | <code>map&#40;string&#41;</code> |  | <code>&#123;&#125;</code> |
+| [launch_stage](variables.tf#L168) | The launch stage as defined by Google Cloud Platform Launch Stages. | <code>string</code> |  | <code>null</code> |
+| [managed_revision](variables.tf#L185) | Whether the Terraform module should control the deployment of revisions. | <code>bool</code> |  | <code>true</code> |
+| [revision](variables.tf#L207) | Revision template configurations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
 | [service_account_config](variables-serviceaccount.tf#L17) | Service account configurations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [service_config](variables.tf#L264) | Cloud Run service specific configuration options. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [tag_bindings](variables.tf#L331) | Tag bindings for this service, in key => tag value id format. | <code>map&#40;string&#41;</code> |  | <code>&#123;&#125;</code> |
-| [type](variables.tf#L338) | Type of Cloud Run resource to deploy: JOB, SERVICE or WORKERPOOL. | <code>string</code> |  | <code>&#34;SERVICE&#34;</code> |
-| [volumes](variables.tf#L348) | Named volumes in containers in name => attributes format. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [service_config](variables.tf#L274) | Cloud Run service specific configuration options. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [tag_bindings](variables.tf#L342) | Tag bindings for this service, in key => tag value id format. | <code>map&#40;string&#41;</code> |  | <code>&#123;&#125;</code> |
+| [type](variables.tf#L349) | Type of Cloud Run resource to deploy: JOB, SERVICE or WORKERPOOL. | <code>string</code> |  | <code>&#34;SERVICE&#34;</code> |
+| [volumes](variables.tf#L359) | Named volumes in containers in name => attributes format. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
 | [vpc_connector_create](variables-vpcconnector.tf#L17) | VPC connector network configuration. Must be provided if new VPC connector is being created. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null</code> |
-| [workerpool_config](variables.tf#L382) | Cloud Run Worker Pool specific configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [workerpool_config](variables.tf#L393) | Cloud Run Worker Pool specific configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
 
 ## Outputs
 

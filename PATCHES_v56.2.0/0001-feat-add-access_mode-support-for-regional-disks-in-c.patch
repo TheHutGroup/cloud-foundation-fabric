@@ -1,0 +1,66 @@
+From e28a23e6a045c31fe14dc9071eba2bca29766e34 Mon Sep 17 00:00:00 2001
+From: Alexander Tymchuk <sashat@uk2group.com>
+Date: Tue, 13 Jan 2026 13:40:36 +0100
+Subject: [PATCH] feat: add access_mode support for regional disks in
+ compute-vm module
+
+---
+ modules/compute-vm/disks.tf     | 15 +++++++++------
+ modules/compute-vm/variables.tf | 11 +++++++++++
+ 2 files changed, 20 insertions(+), 6 deletions(-)
+
+diff --git a/modules/compute-vm/disks.tf b/modules/compute-vm/disks.tf
+index 0488cae80..c04258160 100644
+--- a/modules/compute-vm/disks.tf
++++ b/modules/compute-vm/disks.tf
+@@ -104,12 +104,15 @@ resource "google_compute_region_disk" "disks" {
+     for k, v in local.attached_disks_regional :
+     k => v if v.source.attach == null
+   }
+-  project       = local.project_id
+-  region        = local.region
+-  replica_zones = [local.zone, each.value.initialize_params.replica_zone]
+-  name          = coalesce(each.value.name, "${var.name}-${each.key}")
+-  type          = each.value.initialize_params.type
+-  size          = each.value.initialize_params.size
++  project                = local.project_id
++  region                 = local.region
++  replica_zones          = [local.zone, each.value.initialize_params.replica_zone]
++  name                   = coalesce(each.value.name, "${var.name}-${each.key}")
++  type                   = each.value.initialize_params.type
++  size                   = each.value.initialize_params.size
++  access_mode            = each.value.access_mode
++  provisioned_iops       = each.value.initialize_params.hyperdisk.provisioned_iops
++  provisioned_throughput = each.value.initialize_params.hyperdisk.provisioned_throughput
+   # image                  = each.value.source.image
+   snapshot = each.value.source.snapshot
+   labels = merge(var.labels, {
+diff --git a/modules/compute-vm/variables.tf b/modules/compute-vm/variables.tf
+index 15627a9ec..842f9ae28 100644
+--- a/modules/compute-vm/variables.tf
++++ b/modules/compute-vm/variables.tf
+@@ -17,6 +17,7 @@
+ variable "attached_disks" {
+   description = "Additional disks. Source type is one of 'image' (zonal disks in vms and template), 'snapshot' (vm), 'existing', and null."
+   type = map(object({
++    access_mode  = optional(string)
+     auto_delete  = optional(bool, true) # applies only to vm templates
+     device_name  = optional(string)
+     force_attach = optional(bool)
+@@ -52,6 +53,16 @@ variable "attached_disks" {
+     ])
+     error_message = "Allowed values for 'mode' are 'READ_WRITE', 'READ_ONLY'."
+   }
++  validation {
++    condition = alltrue([
++      for k, v in var.attached_disks :
++      v.access_mode == null || contains(
++        ["READ_WRITE_SINGLE", "READ_ONLY_MANY", "READ_WRITE_MANY"],
++        v.access_mode
++      )
++    ])
++    error_message = "access_mode must be null, 'READ_WRITE_SINGLE', 'READ_ONLY_MANY', or 'READ_WRITE_MANY'."
++  }
+ }
+ 
+ variable "boot_disk" {

@@ -1,0 +1,24 @@
+From 7fddb62af3b9dcd765814880abd94553825010ce Mon Sep 17 00:00:00 2001
+From: Chun Yen Tay <ChunYen.Tay15@thehutgroup.com>
+Date: Thu, 22 Oct 2026 13:24:36 +0100
+Subject: [PATCH] docs(cloud-run-v2): add the new section to the README table
+ of contents
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+(cherry picked from commit d8f8dfe6c8cab495be61f3547b90c2a8ebf08943)
+---
+ modules/cloud-run-v2/README.md | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/modules/cloud-run-v2/README.md b/modules/cloud-run-v2/README.md
+index afe17c280..dbee3a752 100644
+--- a/modules/cloud-run-v2/README.md
++++ b/modules/cloud-run-v2/README.md
+@@ -22,6 +22,7 @@ Cloud Run Services and Jobs, with support for IAM roles and Eventarc trigger cre
+ - [IAP Configuration](#iap-configuration)
+ - [Adding GPUs](#adding-gpus)
+ - [Multi-Region Service](#multi-region-service)
++- [Service-level maximum instances](#service-level-maximum-instances)
+ - [Variables](#variables)
+ - [Outputs](#outputs)
+ - [Fixtures](#fixtures)
