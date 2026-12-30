@@ -293,7 +293,7 @@ module "vpc" {
       priority      = 100
       tags          = ["swp"] # only traffic from instances tagged 'swp' will be inspected
       next_hop_type = "ilb",
-      next_hop      = module.addresses.internal_addresses["${var.region}/${local.swp_name}"].address
+      next_hop      = module.addresses.internal_addresses[local.swp_name].address
     }
   }
   subnets_proxy_only = [ # SWP requires proxy-only subnet
@@ -332,7 +332,7 @@ module "secure-web-proxy" {
   network    = module.vpc.id
   subnetwork = module.vpc.subnets["${var.region}/production"].id
   gateway_config = {
-    addresses             = [module.addresses.internal_addresses["${var.region}/${local.swp_name}"].address]
+    addresses             = [module.addresses.internal_addresses[local.swp_name].address]
     next_hop_routing_mode = true
     ports                 = [80, 443] # specify all ports to be intercepted
   }

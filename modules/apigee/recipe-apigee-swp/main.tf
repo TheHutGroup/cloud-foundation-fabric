@@ -167,7 +167,7 @@ module "swp" {
   network    = module.vpc.id
   subnetwork = module.vpc.subnet_self_links["${var.instance_region}/subnet-${var.instance_region}"]
   gateway_config = {
-    addresses = [module.addresses.internal_addresses["${var.instance_region}/gateway"].address]
+    addresses = [module.addresses.internal_addresses["gateway"].address]
     ports     = [8080]
   }
   service_attachment = {

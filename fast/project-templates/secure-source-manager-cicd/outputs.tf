@@ -31,7 +31,7 @@ output "build_pool_id" {
 
 output "load_balancer_address" {
   description = "Shared VIP of the internal load balancer pair for DNS A records."
-  value       = module.ssm-lb-ip.internal_addresses["${local.location}/${local.ssm_lb_ip}"].address
+  value       = module.ssm-lb-ip.internal_addresses[local.ssm_lb_ip].address
 }
 
 output "repository_service_accounts" {

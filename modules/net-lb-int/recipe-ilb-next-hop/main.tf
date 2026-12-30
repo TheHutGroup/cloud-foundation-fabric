@@ -17,7 +17,7 @@
 locals {
   addresses = {
     for k, v in module.addresses.internal_addresses :
-    trimprefix(v.name, "${var.prefix}-") => v.address
+    trimprefix(k, "${var.prefix}-") => v.address
   }
   zones = { for z in var.zones : z => "${var.region}-${z}" }
 }

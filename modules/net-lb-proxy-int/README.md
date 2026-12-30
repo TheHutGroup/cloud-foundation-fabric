@@ -124,7 +124,7 @@ module "int-tcp-proxy" {
   region     = "europe-west1"
   forwarding_rules_config = {
     "" = {
-      ip_address = module.address.internal_addresses["europe-west1/ilb"].address
+      ip_address = module.address.internal_addresses["ilb"].address
     }
   }
   backend_service_config = {
@@ -164,11 +164,11 @@ module "int-tcp-proxy" {
   region     = "europe-west1"
   forwarding_rules_config = {
     http = {
-      ip_address = module.address.internal_addresses["europe-west1/ilb"].address
+      ip_address = module.address.internal_addresses["ilb"].address
       port       = 80
     }
     https = {
-      ip_address = module.address.internal_addresses["europe-west1/ilb"].address
+      ip_address = module.address.internal_addresses["ilb"].address
       port       = 443
     }
   }
@@ -342,11 +342,11 @@ module "int-tcp-proxy" {
   region     = var.region
   forwarding_rules_config = {
     http = {
-      ip_address = module.address-ilb.internal_addresses["${var.region}/ilb-01"].address
+      ip_address = module.address-ilb.internal_addresses["ilb-01"].address
       port       = 80
     }
     https = {
-      ip_address = module.address-ilb.internal_addresses["${var.region}/ilb-01"].address
+      ip_address = module.address-ilb.internal_addresses["ilb-01"].address
       port       = 443
     }
   }
