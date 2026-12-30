@@ -43,7 +43,7 @@ module "ssm-lb" {
   name       = "${local.prefix}${var.name}-${each.key}"
   forwarding_rules_config = {
     "" = {
-      address = module.ssm-lb-ip.internal_addresses[local.ssm_lb_ip].address
+      address = module.ssm-lb-ip.internal_addresses["${local.location}/${local.ssm_lb_ip}"].address
       port    = each.value
     }
   }

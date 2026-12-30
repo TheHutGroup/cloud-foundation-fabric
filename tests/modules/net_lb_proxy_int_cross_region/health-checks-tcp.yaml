@@ -37,7 +37,6 @@ values:
     enable_cdn: null
     external_managed_migration_state: null
     external_managed_migration_testing_percentage: null
-    iap: []
     ip_address_selection_policy: null
     load_balancing_scheme: INTERNAL_MANAGED
     locality_lb_policies: []
@@ -58,7 +57,6 @@ values:
     tls_settings: []
   google_compute_global_forwarding_rule.default["europe-west1"]:
     allow_psc_global_access: null
-    backend_service: null
     deletion_policy: DELETE
     description: Terraform managed.
     external_managed_backend_bucket_migration_state: null
@@ -78,7 +76,6 @@ values:
     timeouts: null
   google_compute_global_forwarding_rule.default["europe-west4"]:
     allow_psc_global_access: null
-    backend_service: null
     deletion_policy: DELETE
     description: Terraform managed.
     external_managed_backend_bucket_migration_state: null
@@ -123,7 +120,6 @@ values:
   google_compute_target_tcp_proxy.default:
     deletion_policy: DELETE
     description: Terraform managed.
-    load_balancing_scheme: INTERNAL_MANAGED
     name: proxy-cr-test
     project: my-project
     proxy_header: NONE
