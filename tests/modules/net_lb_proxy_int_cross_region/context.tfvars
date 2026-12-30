@@ -46,11 +46,13 @@ neg_configs = {
   }
 }
 
-backend_service_config = {
-  backends = [{
-    group = "neg-a"
-    max_connections = {
-      per_endpoint = 100
-    }
-  }]
+backend_service_configs = {
+  default = {
+    backends = [{
+      group = "neg-a"
+      max_connections = {
+        per_endpoint = 100
+      }
+    }]
+  }
 }

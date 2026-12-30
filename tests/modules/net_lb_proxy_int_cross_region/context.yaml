@@ -13,7 +13,7 @@
 # limitations under the License.
 
 values:
-  google_compute_backend_service.default:
+  google_compute_backend_service.default["default"]:
     affinity_cookie_ttl_sec: null
     backend:
     - balancing_mode: CONNECTION
@@ -37,12 +37,13 @@ values:
     enable_cdn: null
     external_managed_migration_state: null
     external_managed_migration_testing_percentage: null
+    iap: []
     ip_address_selection_policy: null
     load_balancing_scheme: INTERNAL_MANAGED
     locality_lb_policies: []
     locality_lb_policy: null
     max_stream_duration: []
-    name: proxy-cr-ctx-test
+    name: proxy-cr-ctx-test-default
     network_pass_through_lb_traffic_policy: []
     outlier_detection: []
     params: []
@@ -57,6 +58,7 @@ values:
     tls_settings: []
   google_compute_global_forwarding_rule.default["europe-west1"]:
     allow_psc_global_access: null
+    backend_service: null
     deletion_policy: DELETE
     description: Terraform managed.
     external_managed_backend_bucket_migration_state: null
@@ -77,6 +79,7 @@ values:
     timeouts: null
   google_compute_global_forwarding_rule.default["europe-west4"]:
     allow_psc_global_access: null
+    backend_service: null
     deletion_policy: DELETE
     description: Terraform managed.
     external_managed_backend_bucket_migration_state: null
@@ -122,6 +125,7 @@ values:
     deletion_policy: DELETE
     instance: my-vm-a
     ip_address: 10.0.0.2
+    ipv6_address: null
     network_endpoint_group: proxy-cr-ctx-test-neg-a
     port: 80
     project: concrete-project-id
@@ -141,6 +145,7 @@ values:
   google_compute_target_tcp_proxy.default:
     deletion_policy: DELETE
     description: Terraform managed.
+    load_balancing_scheme: INTERNAL_MANAGED
     name: proxy-cr-ctx-test
     project: concrete-project-id
     proxy_header: NONE
@@ -158,9 +163,9 @@ counts:
 
 outputs:
   addresses: __missing__
-  backend_service: __missing__
-  backend_service_id: __missing__
-  backend_service_self_link: __missing__
+  backend_service_ids: __missing__
+  backend_service_self_links: __missing__
+  backend_services: __missing__
   forwarding_rules: __missing__
   group_self_links: {}
   groups: {}
@@ -172,3 +177,5 @@ outputs:
   psc_neg_ids: {}
   target_proxy: __missing__
   target_proxy_id: __missing__
+  tls_route_ids: {}
+  tls_routes: {}
