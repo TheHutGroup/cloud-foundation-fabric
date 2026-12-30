@@ -141,6 +141,20 @@ resource "google_compute_instance_template" "default" {
     }
   }
 
+  dynamic "disk" {
+    for_each = [
+      for i in range(0, var.scratch_disks.count) : var.scratch_disks.interface
+    ]
+    iterator = config
+    content {
+      auto_delete  = true
+      disk_size_gb = var.scratch_disks.size
+      disk_type    = "local-ssd"
+      interface    = config.value
+      type         = "SCRATCH"
+    }
+  }
+
   dynamic "network_interface" {
     for_each = var.network_interfaces
     iterator = config
@@ -169,6 +183,12 @@ resource "google_compute_instance_template" "default" {
             null
           )
           network_tier = try(config.value.network_tier, null)
+        }
+      }
+      dynamic "ipv6_access_config" {
+        for_each = config.value.external_ipv6 ? [""] : []
+        content {
+          network_tier = "PREMIUM"
         }
       }
       dynamic "alias_ip_range" {
@@ -397,6 +417,20 @@ resource "google_compute_region_instance_template" "default" {
           )
         }
       }
+    }
+  }
+
+  dynamic "disk" {
+    for_each = [
+      for i in range(0, var.scratch_disks.count) : var.scratch_disks.interface
+    ]
+    iterator = config
+    content {
+      auto_delete  = true
+      disk_size_gb = var.scratch_disks.size
+      disk_type    = "local-ssd"
+      interface    = config.value
+      type         = "SCRATCH"
     }
   }
 
