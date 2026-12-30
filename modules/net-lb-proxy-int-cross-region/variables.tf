@@ -308,7 +308,7 @@ variable "target_proxy_config" {
 }
 
 variable "tls_route_config" {
-  description = "Optional TLS route configuration. When set, a google_network_services_tls_route is created targeting the load balancer's TCP proxy."
+  description = "Deprecated, use 'tls_route_configs'. Single TLS route configuration, managed as the 'default' key of 'tls_route_configs'."
   type = object({
     name = string
     rules = list(object({
@@ -329,6 +329,46 @@ variable "tls_route_config" {
       length(r.matches) > 0
     ])
     error_message = "Each TLS route rule must have at least one match."
+  }
+}
+
+variable "tls_route_configs" {
+  description = "TLS route configurations, all attached to the load balancer's TCP proxy. Route names default to '<name>-<key>'. When set, the target proxy routes by SNI / ALPN instead of pointing at a backend service."
+  type = map(object({
+    name        = optional(string)
+    description = optional(string)
+    rules = list(object({
+      matches = list(object({
+        sni_host = optional(list(string))
+        alpn     = optional(list(string))
+      }))
+      destinations = optional(list(object({
+        service_name = string
+        weight       = optional(number)
+      })))
+    }))
+  }))
+  default  = {}
+  nullable = false
+  validation {
+    condition = alltrue([
+      for k, v in var.tls_route_configs : length(v.rules) > 0 && alltrue([
+        for r in v.rules : length(r.matches) > 0
+      ])
+    ])
+    error_message = "Each TLS route must have at least one rule, and each rule at least one match."
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.tls_route_configs : length(distinct(flatten([
+        for r in v.rules : [for m in r.matches : coalesce(m.sni_host, [])]
+      ]))) <= 16
+    ])
+    error_message = "Each TLS route can have at most 16 SNI hosts."
+  }
+  validation {
+    condition     = !(var.tls_route_config != null && contains(keys(var.tls_route_configs), "default"))
+    error_message = "The 'default' key of 'tls_route_configs' is reserved for 'tls_route_config', set only one of them."
   }
 }
 
