@@ -240,7 +240,7 @@ module "tcp-proxy-cross-region" {
 
 ### Multiple Backend Services
 
-`backend_service_configs` is a map, so more than one backend service can be attached to the same load balancer. When more than one entry is defined, `target_proxy_config.backend_service_key` must select which one the target TCP proxy points at (unless a `tls_route_config` is used to route by SNI/ALPN — see below).
+`backend_service_configs` is a map, so more than one backend service can be attached to the same load balancer. When more than one entry is defined, `target_proxy_config.backend_service_key` must select which one the target TCP proxy points at (unless TLS routes are used to route by SNI/ALPN — see below).
 
 ```hcl
 module "tcp-proxy-cross-region" {
@@ -278,7 +278,7 @@ module "tcp-proxy-cross-region" {
 
 ### TLS Route
 
-When `tls_route_config` is set, the module creates a `google_network_services_tls_route` targeting the load balancer's TCP proxy and dispatches to one or more backend services based on SNI / ALPN matches. Rule `destinations.service_name` may reference a `backend_service_configs` key, or a fully qualified backend service id; if `destinations` is omitted, traffic is spread across all defined backend services.
+`tls_route_configs` is a map of `google_network_services_tls_route` resources, all attached to the load balancer's TCP proxy, which then dispatches to backend services based on SNI / ALPN matches instead of pointing at a single backend service. Route names default to `<name>-<key>`. Across all routes on the proxy the longest matching SNI wins; within a route, the first matching rule wins. Each route can have at most 16 SNI hosts, and the proxy at most 1000. Rule `destinations.service_name` may reference a `backend_service_configs` key, or a fully qualified backend service id; if `destinations` is omitted, traffic is spread across all defined backend services.
 
 ```hcl
 module "tcp-proxy-cross-region" {
@@ -307,67 +307,71 @@ module "tcp-proxy-cross-region" {
     }
   }
 
-  tls_route_config = {
-    name = "ilb-proxy-test-route"
-    rules = [{
-      matches = [{
-        sni_host = ["primary.example.com"]
+  tls_route_configs = {
+    # static fallback for every host not pinned below
+    default = {
+      rules = [{
+        matches      = [{ sni_host = ["*.example.com"] }]
+        destinations = [{ service_name = "secondary" }]
       }]
-      destinations = [{
-        service_name = "primary"
-        weight       = 100
+    }
+    # one route per app, pinning hosts to a backend
+    app-01 = {
+      rules = [{
+        matches      = [{ sni_host = ["api.app.example.com", "web.app.example.com"] }]
+        destinations = [{ service_name = "primary" }]
+      }, {
+        matches      = [{ sni_host = ["admin.app.example.com"] }]
+        destinations = [{ service_name = "secondary" }]
       }]
-    }, {
-      matches = [{
-        sni_host = ["secondary.example.com"]
-      }]
-      destinations = [{
-        service_name = "secondary"
-        weight       = 100
-      }]
-    }]
+    }
   }
 }
-# tftest modules=1 resources=6
+# tftest modules=1 resources=7
 ```
+
+The single-route `tls_route_config` variable is deprecated. It is managed as the `default` key of `tls_route_configs`, and a `moved` block keeps routes created by earlier module versions in place.
 <!-- BEGIN TFDOC -->
 ## Variables
 
 | name | description | type | required | default |
 |---|---|:---:|:---:|:---:|
-| [name](variables.tf#L204) | Load balancer name. | <code>string</code> | ✓ |  |
-| [project_id](variables.tf#L258) | Project id. | <code>string</code> | ✓ |  |
-| [vpc_config](variables.tf#L283) | VPC-level configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> | ✓ |  |
+| [name](variables.tf#L239) | Load balancer name. | <code>string</code> | ✓ |  |
+| [project_id](variables.tf#L293) | Project id. | <code>string</code> | ✓ |  |
+| [vpc_config](variables.tf#L375) | VPC-level configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> | ✓ |  |
 | [addresses](variables.tf#L17) | Optional IP addresses used for the forwarding rules, mapped by subnetwork key. | <code>map&#40;string&#41;</code> |  | <code>null</code> |
-| [backend_service_config](variables.tf#L23) | Backend service level configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [context](variables.tf#L72) | Context-specific interpolations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [description](variables.tf#L85) | Optional description used for resources. | <code>string</code> |  | <code>&#34;Terraform managed.&#34;</code> |
-| [group_configs](variables.tf#L91) | Optional unmanaged groups to create. Can be referenced in backends via key or outputs. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [health_check](variables.tf#L105) | Name of existing health check to use, disables auto-created health check. | <code>string</code> |  | <code>null</code> |
-| [health_check_config](variables.tf#L111) | Optional auto-created health check configurations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#8230;&#125;</code> |
-| [labels](variables.tf#L198) | Labels set on resources. | <code>map&#40;string&#41;</code> |  | <code>&#123;&#125;</code> |
-| [neg_configs](variables.tf#L209) | Optional network endpoint groups to create. Can be referenced in backends via key or outputs. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [port](variables.tf#L252) | Forwarding rule port. Cross-region internal proxy load balancers support a single port. | <code>number</code> |  | <code>80</code> |
-| [target_proxy_config](variables.tf#L263) | Target proxy configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
-| [tls_route_config](variables.tf#L274) | Optional TLS route configuration. When set, a google_network_services_tls_route is created targeting the load balancer's TCP proxy. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null</code> |
+| [backend_service_configs](variables.tf#L23) | Backend service level configurations, keyed by name. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [context](variables.tf#L107) | Context-specific interpolations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [description](variables.tf#L120) | Optional description used for resources. | <code>string</code> |  | <code>&#34;Terraform managed.&#34;</code> |
+| [group_configs](variables.tf#L126) | Optional unmanaged groups to create. Can be referenced in backends via key or outputs. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [health_check](variables.tf#L140) | Name of existing health check to use, disables auto-created health check. | <code>string</code> |  | <code>null</code> |
+| [health_check_config](variables.tf#L146) | Optional auto-created health check configurations. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#8230;&#125;</code> |
+| [labels](variables.tf#L233) | Labels set on resources. | <code>map&#40;string&#41;</code> |  | <code>&#123;&#125;</code> |
+| [neg_configs](variables.tf#L244) | Optional network endpoint groups to create. Can be referenced in backends via key or outputs. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [port](variables.tf#L287) | Forwarding rule port. Cross-region internal proxy load balancers support a single port. | <code>number</code> |  | <code>80</code> |
+| [target_proxy_config](variables.tf#L298) | Target proxy configuration. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>&#123;&#125;</code> |
+| [tls_route_config](variables.tf#L310) | Deprecated, use 'tls_route_configs'. Single TLS route configuration, managed as the 'default' key of 'tls_route_configs'. | <code>object&#40;&#123;&#8230;&#125;&#41;</code> |  | <code>null</code> |
+| [tls_route_configs](variables.tf#L335) | TLS route configurations, all attached to the load balancer's TCP proxy. Route names default to '<name>-<key>'. When set, the target proxy routes by SNI / ALPN instead of pointing at a backend service. | <code>map&#40;object&#40;&#123;&#8230;&#125;&#41;&#41;</code> |  | <code>&#123;&#125;</code> |
 
 ## Outputs
 
 | name | description | sensitive |
 |---|---|:---:|
 | [addresses](outputs.tf#L17) | Forwarding rule addresses. |  |
-| [backend_service](outputs.tf#L22) | Backend resource. |  |
-| [backend_service_id](outputs.tf#L27) | Backend id. |  |
-| [backend_service_self_link](outputs.tf#L32) | Backend self link. |  |
-| [forwarding_rules](outputs.tf#L37) | Forwarding rule resources. |  |
-| [group_self_links](outputs.tf#L42) | Optional unmanaged instance group self links. |  |
-| [groups](outputs.tf#L49) | Optional unmanaged instance group resources. |  |
-| [health_check](outputs.tf#L54) | Auto-created health-check resource. |  |
-| [health_check_id](outputs.tf#L59) | Auto-created health-check id. |  |
-| [health_check_self_link](outputs.tf#L64) | Auto-created health-check self link. |  |
-| [ids](outputs.tf#L69) | Fully qualified forwarding rule ids. |  |
-| [neg_ids](outputs.tf#L74) | Autogenerated network endpoint group ids. |  |
-| [psc_neg_ids](outputs.tf#L81) | Autogenerated PSC network endpoint group ids. |  |
-| [target_proxy](outputs.tf#L88) | Target proxy resource. |  |
-| [target_proxy_id](outputs.tf#L93) | Target proxy id. |  |
+| [backend_service_ids](outputs.tf#L22) | Backend service ids, keyed by config key. |  |
+| [backend_service_self_links](outputs.tf#L29) | Backend service self links, keyed by config key. |  |
+| [backend_services](outputs.tf#L36) | Backend service resources, keyed by config key. |  |
+| [forwarding_rules](outputs.tf#L41) | Forwarding rule resources. |  |
+| [group_self_links](outputs.tf#L46) | Optional unmanaged instance group self links. |  |
+| [groups](outputs.tf#L53) | Optional unmanaged instance group resources. |  |
+| [health_check](outputs.tf#L58) | Auto-created health-check resource. |  |
+| [health_check_id](outputs.tf#L63) | Auto-created health-check id. |  |
+| [health_check_self_link](outputs.tf#L68) | Auto-created health-check self link. |  |
+| [ids](outputs.tf#L73) | Fully qualified forwarding rule ids. |  |
+| [neg_ids](outputs.tf#L78) | Autogenerated network endpoint group ids. |  |
+| [psc_neg_ids](outputs.tf#L85) | Autogenerated PSC network endpoint group ids. |  |
+| [target_proxy](outputs.tf#L92) | Target proxy resource. |  |
+| [target_proxy_id](outputs.tf#L97) | Target proxy id. |  |
+| [tls_route_ids](outputs.tf#L102) | TLS route ids. |  |
+| [tls_routes](outputs.tf#L109) | TLS route resources. |  |
 <!-- END TFDOC -->

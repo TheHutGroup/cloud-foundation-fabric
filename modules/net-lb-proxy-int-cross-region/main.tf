@@ -83,6 +83,16 @@ locals {
   backend_service_ids = {
     for k, v in google_compute_backend_service.default : k => v.id
   }
+  tls_route_configs = {
+    for k, v in merge(
+      var.tls_route_config == null ? {} : { default = var.tls_route_config },
+      var.tls_route_configs
+      ) : k => {
+      name        = coalesce(v.name, "${var.name}-${k}")
+      description = try(v.description, null)
+      rules       = v.rules
+    }
+  }
   target_proxy_backend_key = (
     var.target_proxy_config.backend_service_key != null
     ? var.target_proxy_config.backend_service_key
@@ -99,7 +109,7 @@ resource "google_compute_target_tcp_proxy" "default" {
   name        = coalesce(var.target_proxy_config.name, var.name)
   description = var.target_proxy_config.description
   backend_service = (
-    var.tls_route_config != null
+    length(local.tls_route_configs) > 0
     ? null
     : local.backend_service_ids[local.target_proxy_backend_key]
   )
@@ -109,10 +119,10 @@ resource "google_compute_target_tcp_proxy" "default" {
   lifecycle {
     precondition {
       condition = (
-        var.tls_route_config != null ||
+        length(local.tls_route_configs) > 0 ||
         local.target_proxy_backend_key != null
       )
-      error_message = "When 'tls_route_config' is null, either 'backend_service_configs' must contain exactly one entry or 'target_proxy_config.backend_service_key' must be set."
+      error_message = "When no TLS routes are defined, either 'backend_service_configs' must contain exactly one entry or 'target_proxy_config.backend_service_key' must be set."
     }
     precondition {
       condition = (
@@ -121,9 +131,16 @@ resource "google_compute_target_tcp_proxy" "default" {
       )
       error_message = "'target_proxy_config.backend_service_key' must reference a key in 'backend_service_configs'."
     }
+    precondition {
+      condition = length(distinct(flatten([
+        for k, v in local.tls_route_configs : [
+          for r in v.rules : [for m in r.matches : coalesce(m.sni_host, [])]
+        ]
+      ]))) <= 1000
+      error_message = "A target proxy can have at most 1000 SNI hosts across all its TLS routes."
+    }
   }
 }
-
 
 resource "google_compute_network_endpoint_group" "default" {
   for_each = local.neg_zonal
@@ -172,18 +189,24 @@ resource "google_compute_region_network_endpoint_group" "psc" {
   psc_target_service    = each.value.psc.target_service
 }
 
+moved {
+  from = google_network_services_tls_route.default[0]
+  to   = google_network_services_tls_route.default["default"]
+}
+
 resource "google_network_services_tls_route" "default" {
-  count    = var.tls_route_config == null ? 0 : 1
-  provider = google-beta
-  project  = local.project_id
-  name     = var.tls_route_config.name
+  for_each    = local.tls_route_configs
+  provider    = google-beta
+  project     = local.project_id
+  name        = each.value.name
+  description = each.value.description
 
   target_proxies = [
     google_compute_target_tcp_proxy.default.id
   ]
 
   dynamic "rules" {
-    for_each = var.tls_route_config.rules
+    for_each = each.value.rules
     content {
       dynamic "matches" {
         for_each = rules.value.matches

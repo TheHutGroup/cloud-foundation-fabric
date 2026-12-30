@@ -19,11 +19,6 @@ output "addresses" {
   value       = { for k, v in google_compute_global_forwarding_rule.default : k => v.ip_address }
 }
 
-output "backend_services" {
-  description = "Backend service resources, keyed by config key."
-  value       = google_compute_backend_service.default
-}
-
 output "backend_service_ids" {
   description = "Backend service ids, keyed by config key."
   value = {
@@ -36,6 +31,11 @@ output "backend_service_self_links" {
   value = {
     for k, v in google_compute_backend_service.default : k => v.self_link
   }
+}
+
+output "backend_services" {
+  description = "Backend service resources, keyed by config key."
+  value       = google_compute_backend_service.default
 }
 
 output "forwarding_rules" {
@@ -97,4 +97,16 @@ output "target_proxy" {
 output "target_proxy_id" {
   description = "Target proxy id."
   value       = google_compute_target_tcp_proxy.default.id
+}
+
+output "tls_route_ids" {
+  description = "TLS route ids."
+  value = {
+    for k, v in google_network_services_tls_route.default : k => v.id
+  }
+}
+
+output "tls_routes" {
+  description = "TLS route resources."
+  value       = google_network_services_tls_route.default
 }
