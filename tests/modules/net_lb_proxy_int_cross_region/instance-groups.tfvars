@@ -18,9 +18,11 @@ group_configs = {
   }
 }
 
-backend_service_config = {
-  backends = [{
-    group          = "ig-a"
-    balancing_mode = "UTILIZATION"
-  }]
+backend_service_configs = {
+  default = {
+    backends = [{
+      group          = "ig-a"
+      balancing_mode = "UTILIZATION"
+    }]
+  }
 }

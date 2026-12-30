@@ -317,13 +317,16 @@ module "tcp-proxy-cross-region" {
     }
     # one route per app, pinning hosts to a backend
     app-01 = {
-      rules = [{
-        matches      = [{ sni_host = ["api.app.example.com", "web.app.example.com"] }]
-        destinations = [{ service_name = "primary" }]
-      }, {
-        matches      = [{ sni_host = ["admin.app.example.com"] }]
-        destinations = [{ service_name = "secondary" }]
-      }]
+      rules = [
+        {
+          matches      = [{ sni_host = ["api.app.example.com", "web.app.example.com"] }]
+          destinations = [{ service_name = "primary" }]
+        },
+        {
+          matches      = [{ sni_host = ["admin.app.example.com"] }]
+          destinations = [{ service_name = "secondary" }]
+        }
+      ]
     }
   }
 }
