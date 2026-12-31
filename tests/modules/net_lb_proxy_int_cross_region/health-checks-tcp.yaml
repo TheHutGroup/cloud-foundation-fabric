@@ -13,7 +13,7 @@
 # limitations under the License.
 
 values:
-  google_compute_backend_service.default:
+  google_compute_backend_service.default["default"]:
     affinity_cookie_ttl_sec: null
     backend:
     - balancing_mode: CONNECTION
@@ -42,7 +42,7 @@ values:
     locality_lb_policies: []
     locality_lb_policy: null
     max_stream_duration: []
-    name: proxy-cr-test
+    name: proxy-cr-test-default
     network_pass_through_lb_traffic_policy: []
     outlier_detection: []
     params: []
@@ -135,9 +135,9 @@ counts:
 
 outputs:
   addresses: __missing__
-  backend_service: __missing__
-  backend_service_id: __missing__
-  backend_service_self_link: __missing__
+  backend_service_ids: __missing__
+  backend_service_self_links: __missing__
+  backend_services: __missing__
   forwarding_rules: __missing__
   group_self_links: {}
   groups: {}
@@ -149,3 +149,5 @@ outputs:
   psc_neg_ids: {}
   target_proxy: __missing__
   target_proxy_id: __missing__
+  tls_route_ids: {}
+  tls_routes: {}

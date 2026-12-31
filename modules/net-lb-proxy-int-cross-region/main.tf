@@ -79,16 +79,68 @@ resource "google_compute_global_forwarding_rule" "default" {
   target                = google_compute_target_tcp_proxy.default.id
 }
 
-resource "google_compute_target_tcp_proxy" "default" {
-  project         = local.project_id
-  provider        = google-beta
-  name            = coalesce(var.target_proxy_config.name, var.name)
-  description     = var.target_proxy_config.description
-  backend_service = var.tls_route_config == null ? google_compute_backend_service.default.id : null
-  proxy_header    = var.target_proxy_config.proxy_header
-  load_balancing_scheme = "INTERNAL_MANAGED"
+locals {
+  backend_service_ids = {
+    for k, v in google_compute_backend_service.default : k => v.id
+  }
+  tls_route_configs = {
+    for k, v in merge(
+      var.tls_route_config == null ? {} : { default = var.tls_route_config },
+      var.tls_route_configs
+      ) : k => {
+      name        = coalesce(v.name, "${var.name}-${k}")
+      description = try(v.description, null)
+      rules       = v.rules
+    }
+  }
+  target_proxy_backend_key = (
+    var.target_proxy_config.backend_service_key != null
+    ? var.target_proxy_config.backend_service_key
+    : (length(local.backend_service_ids) == 1
+      ? one(keys(local.backend_service_ids))
+      : null
+    )
+  )
 }
 
+resource "google_compute_target_tcp_proxy" "default" {
+  project     = local.project_id
+  provider    = google-beta
+  name        = coalesce(var.target_proxy_config.name, var.name)
+  description = var.target_proxy_config.description
+  backend_service = (
+    length(local.tls_route_configs) > 0
+    ? null
+    : local.backend_service_ids[local.target_proxy_backend_key]
+  )
+  proxy_header          = var.target_proxy_config.proxy_header
+  load_balancing_scheme = "INTERNAL_MANAGED"
+
+  lifecycle {
+    precondition {
+      condition = (
+        length(local.tls_route_configs) > 0 ||
+        local.target_proxy_backend_key != null
+      )
+      error_message = "When no TLS routes are defined, either 'backend_service_configs' must contain exactly one entry or 'target_proxy_config.backend_service_key' must be set."
+    }
+    precondition {
+      condition = (
+        var.target_proxy_config.backend_service_key == null ||
+        contains(keys(var.backend_service_configs), coalesce(var.target_proxy_config.backend_service_key, ""))
+      )
+      error_message = "'target_proxy_config.backend_service_key' must reference a key in 'backend_service_configs'."
+    }
+    precondition {
+      condition = length(distinct(flatten([
+        for k, v in local.tls_route_configs : [
+          for r in v.rules : [for m in r.matches : coalesce(m.sni_host, [])]
+        ]
+      ]))) <= 1000
+      error_message = "A target proxy can have at most 1000 SNI hosts across all its TLS routes."
+    }
+  }
+}
 
 resource "google_compute_network_endpoint_group" "default" {
   for_each = local.neg_zonal
@@ -137,23 +189,47 @@ resource "google_compute_region_network_endpoint_group" "psc" {
   psc_target_service    = each.value.psc.target_service
 }
 
+moved {
+  from = google_network_services_tls_route.default[0]
+  to   = google_network_services_tls_route.default["default"]
+}
+
 resource "google_network_services_tls_route" "default" {
-  count    = var.tls_route_config == null ? 0 : 1
-  provider = google-beta
-  project  = local.project_id
-  name     = var.tls_route_config.name
+  for_each    = local.tls_route_configs
+  provider    = google-beta
+  project     = local.project_id
+  name        = each.value.name
+  description = each.value.description
 
   target_proxies = [
     google_compute_target_tcp_proxy.default.id
   ]
 
-  rules {
-    matches {
-      sni_host = var.tls_route_config.sni_host
-    }
-    action {
-      destinations {
-        service_name = google_compute_backend_service.default.id
+  dynamic "rules" {
+    for_each = each.value.rules
+    content {
+      dynamic "matches" {
+        for_each = rules.value.matches
+        content {
+          sni_host = matches.value.sni_host
+          alpn     = matches.value.alpn
+        }
+      }
+      action {
+        dynamic "destinations" {
+          for_each = coalesce(rules.value.destinations, [
+            for k, v in local.backend_service_ids :
+            { service_name = v, weight = null }
+          ])
+          content {
+            service_name = lookup(
+              local.backend_service_ids,
+              destinations.value.service_name,
+              destinations.value.service_name
+            )
+            weight = destinations.value.weight
+          }
+        }
       }
     }
   }
